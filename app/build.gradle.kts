@@ -17,6 +17,23 @@ android {
         versionName = "0.1.$ciVersionCode"
     }
 
+    signingConfigs {
+        create("ciDebug") {
+            val androidUserHome = System.getenv("ANDROID_USER_HOME")
+                ?: "${System.getProperty("user.home")}/.android"
+            storeFile = file("$androidUserHome/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("ciDebug")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
