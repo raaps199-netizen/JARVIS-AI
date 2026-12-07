@@ -10,12 +10,13 @@ import java.net.URL
 class LocalLlmEngine(context: Context) {
     private val appContext = context.applicationContext
     private val modelDirectory = File(appContext.filesDir, "models")
-    val modelFile = File(modelDirectory, "qwen2.5-1.5b-instruct-q4_k_m.gguf")
+    val modelFile = File(modelDirectory, "qwen2.5-0.5b-instruct-q4_k_m.gguf")
+    private val legacyModelFile = File(modelDirectory, "qwen2.5-1.5b-instruct-q4_k_m.gguf")
     private val partialFile = File(modelDirectory, "${modelFile.name}.part")
     private var nativeReady = false
 
     val isModelDownloaded: Boolean
-        get() = modelFile.exists() && modelFile.length() > 900_000_000L
+        get() = modelFile.exists() && modelFile.length() > 350_000_000L
 
     init {
         nativeReady = try {
@@ -31,8 +32,8 @@ class LocalLlmEngine(context: Context) {
         modelDirectory.mkdirs()
 
         val available = StatFs(appContext.filesDir.path).availableBytes
-        if (available < 1_200_000_000L) {
-            return "Ruang kosong kurang dari 1,2 GB. Kosongkan penyimpanan lalu coba lagi."
+        if (available < 600_000_000L) {
+            return "Ruang kosong kurang dari 600 MB. Kosongkan penyimpanan lalu coba lagi."
         }
 
         var connection: HttpURLConnection? = null
@@ -79,7 +80,7 @@ class LocalLlmEngine(context: Context) {
                 }
             }
 
-            if (partialFile.length() < 900_000_000L ||
+            if (partialFile.length() < 350_000_000L ||
                 (totalLength > 0L && partialFile.length() != totalLength)
             ) {
                 return "Unduhan belum lengkap. Tekan unduh lagi untuk melanjutkan."
@@ -103,7 +104,11 @@ class LocalLlmEngine(context: Context) {
         if (!isModelDownloaded) return "File model belum tersedia atau ukurannya tidak lengkap."
         return try {
             val result = nativeLoadModel(modelFile.absolutePath, 4)
-            if (result.isBlank()) null else result
+            if (result.isBlank()) {
+                // Remove the previous 1.5B model only after the replacement loaded successfully.
+                if (legacyModelFile.exists()) legacyModelFile.delete()
+                null
+            } else result
         } catch (error: Exception) {
             "Gagal memuat model: ${error.message ?: error.javaClass.simpleName}"
         }
@@ -132,6 +137,6 @@ class LocalLlmEngine(context: Context) {
 
     companion object {
         private const val MODEL_URL =
-            "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf?download=true"
+            "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf?download=true"
     }
 }

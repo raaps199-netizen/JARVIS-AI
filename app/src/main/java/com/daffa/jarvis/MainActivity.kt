@@ -129,7 +129,7 @@ class MainActivity : Activity() {
             setPadding(0, 8, 0, 8)
         })
 
-        addSectionTitle(content, "LOCAL AI CHAT • QWEN 2.5")
+        addSectionTitle(content, "LOCAL AI CHAT • QWEN 2.5 0.5B")
         localBrainStatus = addOutput(
             content,
             "AI lokal belum disiapkan. Unduh model Qwen sekitar 1,12 GB satu kali untuk mulai chat."
@@ -243,7 +243,7 @@ class MainActivity : Activity() {
         localBrainStatus.text = if (llmEngine.isModelDownloaded) {
             "Model ditemukan. Memuat Qwen ke memori perangkat..."
         } else {
-            "Menyiapkan unduhan Qwen 2.5. Pastikan koneksi Wi-Fi stabil."
+            "Menyiapkan unduhan Qwen 2.5 0.5B. Pastikan koneksi Wi-Fi stabil."
         }
         backgroundExecutor.execute {
             var error: String? = null
@@ -274,7 +274,7 @@ class MainActivity : Activity() {
                 if (!isFinishing && !isDestroyed) {
                     localAiBusy = false
                     localBrainStatus.text = if (error == null) {
-                        "Qwen 2.5 siap. AI berjalan lokal dan dapat digunakan tanpa internet."
+                        "Qwen 2.5 0.5B siap. AI berjalan lokal dan dapat digunakan tanpa internet."
                     } else {
                         "Gagal menyiapkan model: $error"
                     }
