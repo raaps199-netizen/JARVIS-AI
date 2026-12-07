@@ -8,10 +8,14 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import rikka.shizuku.Shizuku
+import rikka.shizuku.ShizukuSystemProperties
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private lateinit var shizukuStatus: TextView
+    private lateinit var diagnosticOutput: TextView
     private val requestCode = 1001
+    private val backgroundExecutor = Executors.newSingleThreadExecutor()
 
     private val permissionListener =
         Shizuku.OnRequestPermissionResultListener { code, _ ->
@@ -23,6 +27,7 @@ class MainActivity : Activity() {
     }
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
         shizukuStatus.text = "Shizuku: connection lost. Restart Shizuku and refresh."
+        diagnosticOutput.text = "System check unavailable because Shizuku disconnected."
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,7 +63,7 @@ class MainActivity : Activity() {
         shizukuStatus = TextView(this).apply {
             textSize = 16f
             gravity = Gravity.CENTER
-            setPadding(0, 48, 0, 24)
+            setPadding(0, 40, 0, 20)
         }
         root.addView(shizukuStatus)
         root.addView(Button(this).apply {
@@ -69,6 +74,16 @@ class MainActivity : Activity() {
             text = "Request Shizuku permission"
             setOnClickListener { requestShizukuPermission() }
         })
+        root.addView(Button(this).apply {
+            text = "Run read-only system check"
+            setOnClickListener { runReadOnlySystemCheck() }
+        })
+        diagnosticOutput = TextView(this).apply {
+            text = "System check has not been run."
+            textSize = 14f
+            setPadding(0, 28, 0, 0)
+        }
+        root.addView(diagnosticOutput)
         setContentView(root)
     }
 
@@ -113,10 +128,51 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun runReadOnlySystemCheck() {
+        if (!Shizuku.pingBinder()) {
+            diagnosticOutput.text = "Check failed: Shizuku is not connected."
+            return
+        }
+        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            diagnosticOutput.text = "Permission required. Tap Request Shizuku permission first."
+            return
+        }
+
+        diagnosticOutput.text = "Running read-only system check..."
+
+        backgroundExecutor.execute {
+            val result = try {
+                val uid = Shizuku.getUid()
+                val apiVersion = Shizuku.getVersion()
+                val identity = when (uid) {
+                    0 -> "Root"
+                    2000 -> "ADB shell"
+                    else -> "UID $uid"
+                }
+                val sdkVersion = if (apiVersion >= 9) {
+                    ShizukuSystemProperties.get("ro.build.version.sdk", "unknown")
+                } else {
+                    "Unavailable (requires Shizuku API 9)"
+                }
+
+                "CHECK SUCCESS\nExecution identity: $identity (UID $uid)\nShizuku API version: $apiVersion\nAndroid SDK version: $sdkVersion\n\nOnly read-only system information was queried."
+            } catch (error: Exception) {
+                "CHECK FAILED\n${error.javaClass.simpleName}: ${error.message ?: "No additional details"}"
+            }
+
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    diagnosticOutput.text = result
+                }
+            }
+        }
+    }
+
     override fun onDestroy() {
         Shizuku.removeRequestPermissionResultListener(permissionListener)
         Shizuku.removeBinderReceivedListener(binderReceivedListener)
         Shizuku.removeBinderDeadListener(binderDeadListener)
+        backgroundExecutor.shutdownNow()
         super.onDestroy()
     }
 }
