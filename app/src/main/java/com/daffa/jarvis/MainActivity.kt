@@ -18,8 +18,10 @@ class MainActivity : Activity() {
             if (code == requestCode) refreshShizukuStatus()
         }
 
-    private val binderReceivedListener = Runnable { refreshShizukuStatus() }
-    private val binderDeadListener = Runnable {
+    private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+        refreshShizukuStatus()
+    }
+    private val binderDeadListener = Shizuku.OnBinderDeadListener {
         shizukuStatus.text = "Shizuku: connection lost. Restart Shizuku and refresh."
     }
 
