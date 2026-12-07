@@ -11,12 +11,23 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      ANDROID_USER_HOME: ${{ github.workspace }}/.android
     container:
       image: ghcr.io/cirruslabs/android-sdk:35
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Prepare Android user directory
+        run: mkdir -p "$ANDROID_USER_HOME"
+
+      - name: Restore stable Android debug signing key
+        uses: actions/cache@v4
+        with:
+          path: .android/debug.keystore
+          key: jarvis-debug-signing-key-v1
 
       - name: Verify Android build environment
         run: |
