@@ -1,5 +1,6 @@
 package com.daffa.jarvis
 
+import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.Intent
@@ -11,6 +12,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -29,7 +31,12 @@ class MainActivity : Activity() {
     private lateinit var appSearchInput: EditText
     private lateinit var appResults: LinearLayout
     private lateinit var appStatus: TextView
+    private lateinit var voiceTranscriptInput: EditText
+    private lateinit var voiceInputStatus: TextView
+    private lateinit var voiceOutputStatus: TextView
+    private lateinit var voiceEngine: VoiceEngine
     private val requestCode = 1001
+    private val microphoneRequestCode = 1002
     private val backgroundExecutor = Executors.newSingleThreadExecutor()
     private var installedApps: List<LaunchableApp> = emptyList()
 
@@ -48,6 +55,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildDashboard()
+        initializeVoiceEngine()
         Shizuku.addRequestPermissionResultListener(permissionListener)
         Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
         Shizuku.addBinderDeadListener(binderDeadListener)
@@ -88,6 +96,30 @@ class MainActivity : Activity() {
         addButton(content, "Show device overview") { runDeviceOverview() }
         deviceOverviewOutput = addOutput(content, "Device overview has not been loaded.")
 
+        addSectionTitle(content, "VOICE INTELLIGENCE")
+        voiceInputStatus = addOutput(content, "Voice input has not started.")
+        voiceTranscriptInput = EditText(this).apply {
+            hint = "Spoken command will appear here..."
+            textSize = 16f
+            minLines = 3
+            maxLines = 5
+            gravity = Gravity.TOP or Gravity.START
+            setPadding(16, 16, 16, 16)
+        }
+        content.addView(voiceTranscriptInput, matchWidth())
+        addButton(content, "Start voice input") { requestMicrophoneAndListen() }
+        addButton(content, "Stop voice input") { voiceEngine.stopListening() }
+        voiceOutputStatus = addOutput(content, "Preparing text-to-speech...")
+        addButton(content, "Read text aloud") {
+            voiceEngine.speak(voiceTranscriptInput.text.toString())
+        }
+        addButton(content, "Stop voice output") { voiceEngine.stopSpeaking() }
+        content.addView(TextView(this).apply {
+            text = "Voice transcription only fills this field. It does not execute commands."
+            textSize = 12f
+            setPadding(0, 8, 0, 8)
+        })
+
         addSectionTitle(content, "ANDROID APP CONTROL")
         appSearchInput = EditText(this).apply {
             hint = "Search installed apps..."
@@ -106,6 +138,59 @@ class MainActivity : Activity() {
             addView(content)
         }
         setContentView(scroll)
+    }
+
+    private fun initializeVoiceEngine() {
+        voiceEngine = VoiceEngine(this, object : VoiceEngine.Listener {
+            override fun onInputStatus(message: String) {
+                if (!isFinishing && !isDestroyed) voiceInputStatus.text = message
+            }
+
+            override fun onPartialResult(text: String) {
+                if (!isFinishing && !isDestroyed) {
+                    voiceInputStatus.text = "Mendengar: $text"
+                }
+            }
+
+            override fun onFinalResult(text: String) {
+                if (!isFinishing && !isDestroyed) {
+                    voiceTranscriptInput.setText(text)
+                    voiceTranscriptInput.setSelection(voiceTranscriptInput.text.length)
+                }
+            }
+
+            override fun onOutputStatus(message: String) {
+                if (!isFinishing && !isDestroyed) voiceOutputStatus.text = message
+            }
+        })
+    }
+
+    private fun requestMicrophoneAndListen() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                arrayOf(Manifest.permission.RECORD_AUDIO),
+                microphoneRequestCode
+            )
+            return
+        }
+        voiceEngine.startListening()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == microphoneRequestCode) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                voiceEngine.startListening()
+            } else {
+                voiceInputStatus.text = "Izin mikrofon ditolak. Input suara tidak dapat digunakan."
+            }
+        }
     }
 
     private fun addSectionTitle(parent: LinearLayout, title: String) {
@@ -251,7 +336,7 @@ class MainActivity : Activity() {
         backgroundExecutor.execute {
             val loaded = try {
                 AppCatalog.load(this)
-            } catch (error: Exception) {
+            } catch (_: Exception) {
                 emptyList()
             }
             runOnUiThread {
@@ -316,10 +401,19 @@ class MainActivity : Activity() {
         return String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
     }
 
+    override fun onStop() {
+        if (::voiceEngine.isInitialized) {
+            voiceEngine.stopListening()
+            voiceEngine.stopSpeaking()
+        }
+        super.onStop()
+    }
+
     override fun onDestroy() {
         Shizuku.removeRequestPermissionResultListener(permissionListener)
         Shizuku.removeBinderReceivedListener(binderReceivedListener)
         Shizuku.removeBinderDeadListener(binderDeadListener)
+        if (::voiceEngine.isInitialized) voiceEngine.shutdown()
         backgroundExecutor.shutdownNow()
         super.onDestroy()
     }
