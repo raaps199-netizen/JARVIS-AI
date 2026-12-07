@@ -1,19 +1,28 @@
 package com.daffa.jarvis
 
 import android.app.Activity
+import android.app.ActivityManager
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.os.BatteryManager
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.os.StatFs
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuSystemProperties
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private lateinit var shizukuStatus: TextView
     private lateinit var diagnosticOutput: TextView
+    private lateinit var deviceOverviewOutput: TextView
     private val requestCode = 1001
     private val backgroundExecutor = Executors.newSingleThreadExecutor()
 
@@ -84,6 +93,17 @@ class MainActivity : Activity() {
             setPadding(0, 28, 0, 0)
         }
         root.addView(diagnosticOutput)
+
+        root.addView(Button(this).apply {
+            text = "Show device overview"
+            setOnClickListener { runDeviceOverview() }
+        })
+        deviceOverviewOutput = TextView(this).apply {
+            text = "Device overview has not been loaded."
+            textSize = 14f
+            setPadding(0, 28, 0, 0)
+        }
+        root.addView(deviceOverviewOutput)
         setContentView(root)
     }
 
@@ -166,6 +186,80 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun runDeviceOverview() {
+        deviceOverviewOutput.text = "Reading device information..."
+        backgroundExecutor.execute {
+            val result = try {
+                val batteryIntent = registerReceiver(
+                    null,
+                    IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+                )
+                val batteryLevel = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                val batteryScale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+                val batteryPercent = if (batteryLevel >= 0 && batteryScale > 0) {
+                    (batteryLevel * 100) / batteryScale
+                } else {
+                    -1
+                }
+                val batteryStatus = batteryIntent?.getIntExtra(
+                    BatteryManager.EXTRA_STATUS,
+                    BatteryManager.BATTERY_STATUS_UNKNOWN
+                ) ?: BatteryManager.BATTERY_STATUS_UNKNOWN
+                val chargingText = when (batteryStatus) {
+                    BatteryManager.BATTERY_STATUS_CHARGING -> "Charging"
+                    BatteryManager.BATTERY_STATUS_FULL -> "Full"
+                    BatteryManager.BATTERY_STATUS_DISCHARGING -> "Not charging"
+                    BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Not charging"
+                    else -> "Unknown"
+                }
+
+                val activityManager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+                val memoryInfo = ActivityManager.MemoryInfo()
+                activityManager.getMemoryInfo(memoryInfo)
+
+                val statFs = StatFs(Environment.getDataDirectory().path)
+                val storageTotal = statFs.totalBytes
+                val storageAvailable = statFs.availableBytes
+                val storageUsed = (storageTotal - storageAvailable).coerceAtLeast(0L)
+
+                val batteryLine = if (batteryPercent >= 0) {
+                    "$batteryPercent% • $chargingText"
+                } else {
+                    "Unavailable"
+                }
+
+                """
+                    DEVICE OVERVIEW
+                    Manufacturer: ${Build.MANUFACTURER}
+                    Model: ${Build.MODEL}
+                    Android version: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})
+
+                    Battery: $batteryLine
+                    RAM total: ${formatBytes(memoryInfo.totalMem)}
+                    RAM available: ${formatBytes(memoryInfo.availMem)}
+                    Storage used: ${formatBytes(storageUsed)}
+                    Storage available: ${formatBytes(storageAvailable)}
+                    Storage total: ${formatBytes(storageTotal)}
+
+                    Read-only device information. No settings were changed.
+                """.trimIndent()
+            } catch (error: Exception) {
+                "DEVICE OVERVIEW FAILED\n${error.javaClass.simpleName}: ${error.message ?: "No additional details"}"
+            }
+
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    deviceOverviewOutput.text = result
+                }
+            }
+        }
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        val gib = bytes / (1024.0 * 1024.0 * 1024.0)
+        return String.format(Locale.US, "%.2f GB", gib)
     }
 
     override fun onDestroy() {
