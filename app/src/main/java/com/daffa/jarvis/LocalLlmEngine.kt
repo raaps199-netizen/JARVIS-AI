@@ -111,7 +111,7 @@ class LocalLlmEngine(context: Context) {
 
     fun generate(prompt: String): String {
         if (!nativeReady) throw IllegalStateException("Library AI native tidak tersedia.")
-        val result = nativeGenerate(prompt, 220)
+        val result = nativeGenerate(prompt, 96)
         if (result.isBlank()) throw IllegalStateException("Model tidak menghasilkan teks.")
         return result.trim()
     }
