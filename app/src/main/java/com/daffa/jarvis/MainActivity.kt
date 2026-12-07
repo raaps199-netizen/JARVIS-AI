@@ -37,8 +37,12 @@ class MainActivity : Activity() {
     private lateinit var voiceEngine: VoiceEngine
     private lateinit var localBrainStatus: TextView
     private lateinit var localBrainOutput: TextView
+    private lateinit var localAiInput: EditText
+    private lateinit var llmEngine: LocalLlmEngine
+    @Volatile private var llmLoaded = false
+    private var localAiBusy = false
+    private val aiHistory = mutableListOf<Pair<String, String>>()
     private var latestLocalReply = ""
-    private val localConversationHistory = mutableListOf<String>()
     private val requestCode = 1001
     private val microphoneRequestCode = 1002
     private val backgroundExecutor = Executors.newSingleThreadExecutor()
@@ -58,6 +62,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        llmEngine = LocalLlmEngine(this)
         buildDashboard()
         initializeVoiceEngine()
         Shizuku.addRequestPermissionResultListener(permissionListener)
@@ -124,18 +129,33 @@ class MainActivity : Activity() {
             setPadding(0, 8, 0, 8)
         })
 
-        addSectionTitle(content, "LOCAL COMMAND BRAIN • OFFLINE")
+        addSectionTitle(content, "LOCAL AI CHAT • QWEN 2.5")
         localBrainStatus = addOutput(
             content,
-            "Local command engine siap. Perintah diproses di perangkat tanpa mengirim teks ke server."
+            "AI lokal belum disiapkan. Unduh model Qwen sekitar 1,12 GB satu kali untuk mulai chat."
         )
-        addButton(content, "Process command locally") { askJarvisLocally() }
-        localBrainOutput = addOutput(content, "Jarvis belum menerima perintah.")
+        addButton(content, "Download / load Qwen model") { downloadOrLoadLocalModel() }
+        localAiInput = EditText(this).apply {
+            hint = "Tanya apa saja ke Jarvis..."
+            textSize = 16f
+            minLines = 2
+            maxLines = 5
+            gravity = Gravity.TOP or Gravity.START
+            setPadding(16, 16, 16, 16)
+        }
+        content.addView(localAiInput, matchWidth())
+        addButton(content, "Send message to Jarvis") {
+            sendToLocalAi(localAiInput.text.toString())
+        }
+        addButton(content, "Send voice transcript to Jarvis") {
+            sendToLocalAi(voiceTranscriptInput.text.toString())
+        }
+        localBrainOutput = addOutput(content, "Percakapan AI akan muncul di sini.")
         addButton(content, "Read Jarvis response aloud") {
             if (latestLocalReply.isNotBlank()) voiceEngine.speak(latestLocalReply)
         }
         content.addView(TextView(this).apply {
-            text = "Contoh: 'Buka WhatsApp', 'Cek baterai dan penyimpanan', atau 'Bantuan'. Input suara tidak menjalankan perintah sampai tombol ditekan."
+            text = "Model berjalan di perangkat. Unduhan pertama membutuhkan internet dan sekitar 1,12 GB ruang penyimpanan. Setelah model terpasang, chat bisa digunakan offline."
             textSize = 12f
             setPadding(0, 8, 0, 8)
         })
@@ -214,29 +234,138 @@ class MainActivity : Activity() {
     }
 
 
-    private fun askJarvisLocally() {
-        val message = voiceTranscriptInput.text.toString().trim()
+    private fun downloadOrLoadLocalModel() {
+        if (localAiBusy) {
+            localBrainStatus.text = "Jarvis masih memproses permintaan sebelumnya."
+            return
+        }
+        localAiBusy = true
+        localBrainStatus.text = if (llmEngine.isModelDownloaded) {
+            "Model ditemukan. Memuat Qwen ke memori perangkat..."
+        } else {
+            "Menyiapkan unduhan Qwen 2.5. Pastikan koneksi Wi-Fi stabil."
+        }
+        backgroundExecutor.execute {
+            var error: String? = null
+            if (!llmEngine.isModelDownloaded) {
+                error = llmEngine.downloadModel { downloaded, total ->
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            val progress = if (total > 0L) {
+                                "Mengunduh model: ${downloaded * 100L / total}% (${formatBytes(downloaded)} / ${formatBytes(total)})"
+                            } else {
+                                "Mengunduh model: ${formatBytes(downloaded)}"
+                            }
+                            localBrainStatus.text = progress
+                        }
+                    }
+                }
+            }
+            if (error == null) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        localBrainStatus.text = "Unduhan siap. Memuat model AI ke memori..."
+                    }
+                }
+                error = llmEngine.loadModel()
+                llmLoaded = error == null
+            }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    localAiBusy = false
+                    localBrainStatus.text = if (error == null) {
+                        "Qwen 2.5 siap. AI berjalan lokal dan dapat digunakan tanpa internet."
+                    } else {
+                        "Gagal menyiapkan model: $error"
+                    }
+                }
+            }
+        }
+    }
+
+    private fun sendToLocalAi(rawMessage: String) {
+        val message = rawMessage.trim()
         if (message.isBlank()) {
-            localBrainStatus.text = "Tulis atau ucapkan perintah terlebih dahulu."
+            localBrainStatus.text = "Tulis pesan atau gunakan input suara terlebih dahulu."
+            return
+        }
+        if (message.length > 3000) {
+            localBrainStatus.text = "Pesan terlalu panjang. Batasi maksimal 3.000 karakter."
+            return
+        }
+        if (localAiBusy) {
+            localBrainStatus.text = "Jarvis masih memproses pesan sebelumnya."
             return
         }
 
-        val result = LocalCommandEngine.interpret(message, installedApps)
-        latestLocalReply = result.reply
-        localConversationHistory.add("Kamu: $message")
-        localConversationHistory.add("Jarvis: ${result.reply}")
-        while (localConversationHistory.size > 10) {
-            localConversationHistory.removeAt(0)
+        localAiBusy = true
+        localBrainStatus.text = "Jarvis sedang berpikir menggunakan Qwen di perangkat..."
+        val prompt = buildLocalAiPrompt(message)
+        localBrainOutput.text = renderAiHistory(message, "Sedang berpikir...")
+        backgroundExecutor.execute {
+            var error: String? = null
+            if (!llmLoaded) {
+                error = if (llmEngine.isModelDownloaded) {
+                    llmEngine.loadModel()
+                } else {
+                    "Model belum diunduh. Tekan tombol Download / load Qwen model terlebih dahulu."
+                }
+                llmLoaded = error == null
+            }
+            val reply = if (error == null) {
+                try {
+                    llmEngine.generate(prompt)
+                } catch (failure: Exception) {
+                    error = failure.message ?: failure.javaClass.simpleName
+                    ""
+                }
+            } else {
+                ""
+            }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    localAiBusy = false
+                    if (error == null && reply.isNotBlank()) {
+                        aiHistory.add(message to reply)
+                        while (aiHistory.size > 6) aiHistory.removeAt(0)
+                        latestLocalReply = reply
+                        localBrainStatus.text = "Jawaban dibuat sepenuhnya di perangkat."
+                        localBrainOutput.text = renderAiHistory()
+                    } else {
+                        localBrainStatus.text = "AI belum bisa menjawab: ${error ?: "Respons kosong"}"
+                        localBrainOutput.text = renderAiHistory(message, "Gagal menghasilkan jawaban.")
+                    }
+                }
+            }
         }
+    }
 
-        localBrainStatus.text = result.status
-        localBrainOutput.text = localConversationHistory.joinToString("\n\n")
-
-        when (result.actionType) {
-            "open_app" -> openAppByQuery(result.actionQuery)
-            "device_overview" -> runDeviceOverview()
-            else -> Unit
+    private fun buildLocalAiPrompt(currentMessage: String): String {
+        return buildString {
+            append("<|im_start|>system\n")
+            append("Kamu adalah Jarvis, asisten AI pribadi yang ramah, cerdas, jujur, dan membantu. ")
+            append("Gunakan bahasa Indonesia santai secara default, ikuti bahasa pengguna bila berbeda. ")
+            append("Jawab jelas dan relevan. Jika tidak tahu, katakan tidak tahu. ")
+            append("Kamu berjalan offline dan tidak boleh mengaku bisa melihat internet atau mengendalikan perangkat jika belum ada alat yang diberikan.")
+            append("<|im_end|>\n")
+            aiHistory.takeLast(3).forEach { (user, assistant) ->
+                append("<|im_start|>user\n").append(user).append("<|im_end|>\n")
+                append("<|im_start|>assistant\n").append(assistant).append("<|im_end|>\n")
+            }
+            append("<|im_start|>user\n").append(currentMessage).append("<|im_end|>\n")
+            append("<|im_start|>assistant\n")
         }
+    }
+
+    private fun renderAiHistory(pendingUser: String? = null, pendingReply: String? = null): String {
+        val lines = mutableListOf<String>()
+        aiHistory.takeLast(6).forEach { (user, assistant) ->
+            lines.add("Kamu: $user\n\nJarvis: $assistant")
+        }
+        if (pendingUser != null) {
+            lines.add("Kamu: $pendingUser\n\nJarvis: ${pendingReply ?: "Sedang berpikir..."}")
+        }
+        return lines.joinToString("\n\n").ifBlank { "Percakapan AI akan muncul di sini." }
     }
 
     private fun openAppByQuery(query: String) {
@@ -483,7 +612,10 @@ class MainActivity : Activity() {
         Shizuku.removeBinderReceivedListener(binderReceivedListener)
         Shizuku.removeBinderDeadListener(binderDeadListener)
         if (::voiceEngine.isInitialized) voiceEngine.shutdown()
-        backgroundExecutor.shutdownNow()
+        if (::llmEngine.isInitialized) {
+            backgroundExecutor.execute { llmEngine.release() }
+        }
+        backgroundExecutor.shutdown()
         super.onDestroy()
     }
 }
