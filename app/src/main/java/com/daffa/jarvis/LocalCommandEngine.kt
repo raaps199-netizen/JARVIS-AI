@@ -22,6 +22,8 @@ object LocalCommandEngine {
 
     private val appAliases = mapOf(
         "wa" to listOf("whatsapp"),
+        "chatgpt" to listOf("chatgpt"),
+        "chatgptapp" to listOf("chatgpt"),
         "ig" to listOf("instagram"),
         "insta" to listOf("instagram"),
         "yt" to listOf("youtube"),
@@ -80,18 +82,29 @@ object LocalCommandEngine {
                 )
             }
 
-            val candidates = appAliases[query] ?: listOf(query)
+            fun normalizeAppName(value: String): String =
+                value.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+
+            val normalizedQuery = normalizeAppName(query)
+            val candidates = appAliases[normalizedQuery] ?: listOf(normalizedQuery)
             val exactMatches = apps.filter { app ->
+                val normalizedLabel = normalizeAppName(app.label)
+                val normalizedPackage = normalizeAppName(app.packageName)
+                val normalizedPackageLeaf = normalizeAppName(app.packageName.substringAfterLast('.'))
                 candidates.any { candidate ->
-                    app.label.equals(candidate, ignoreCase = true) ||
-                        app.packageName.equals(candidate, ignoreCase = true) ||
-                        app.packageName.substringAfterLast('.').equals(candidate, ignoreCase = true)
+                    val normalizedCandidate = normalizeAppName(candidate)
+                    normalizedLabel == normalizedCandidate ||
+                        normalizedPackage == normalizedCandidate ||
+                        normalizedPackageLeaf == normalizedCandidate
                 }
             }
             val matches = if (exactMatches.isNotEmpty()) exactMatches else apps.filter { app ->
+                val normalizedLabel = normalizeAppName(app.label)
+                val normalizedPackage = normalizeAppName(app.packageName)
                 candidates.any { candidate ->
-                    app.label.lowercase(Locale.ROOT).contains(candidate) ||
-                        app.packageName.lowercase(Locale.ROOT).contains(candidate)
+                    val normalizedCandidate = normalizeAppName(candidate)
+                    normalizedLabel.contains(normalizedCandidate) ||
+                        normalizedPackage.contains(normalizedCandidate)
                 }
             }
 
