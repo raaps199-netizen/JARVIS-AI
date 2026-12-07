@@ -75,8 +75,8 @@ Java_com_daffa_jarvis_LocalLlmEngine_nativeGenerate(
             nullptr, 0, true, true);
     const int32_t token_capacity = required < 0 ? -required : required;
     if (token_capacity <= 0) return toJavaString(env, "Gagal membaca token prompt.");
-    if (token_capacity > 1800) {
-        return toJavaString(env, "Percakapan terlalu panjang untuk konteks perangkat. Mulai chat baru.");
+    if (token_capacity > 900) {
+        return toJavaString(env, "Prompt terlalu panjang untuk mode hemat. Mulai chat baru atau kirim pesan lebih singkat.");
     }
 
     std::vector<llama_token> prompt_tokens(static_cast<size_t>(token_capacity));
@@ -87,9 +87,9 @@ Java_com_daffa_jarvis_LocalLlmEngine_nativeGenerate(
     prompt_tokens.resize(static_cast<size_t>(prompt_count));
 
     llama_context_params context_params = llama_context_default_params();
-    context_params.n_ctx = 2048;
-    context_params.n_batch = 512;
-    context_params.n_ubatch = 512;
+    context_params.n_ctx = 1024;
+    context_params.n_batch = 256;
+    context_params.n_ubatch = 128;
     const int hardware_threads = static_cast<int>(std::thread::hardware_concurrency());
     const int worker_threads = std::max(2, std::min(4, hardware_threads > 0 ? hardware_threads : 4));
     context_params.n_threads = worker_threads;
@@ -111,7 +111,7 @@ Java_com_daffa_jarvis_LocalLlmEngine_nativeGenerate(
     size_t offset = 0;
     while (offset < prompt_tokens.size()) {
         const int32_t count = static_cast<int32_t>(
-                std::min<size_t>(512, prompt_tokens.size() - offset));
+                std::min<size_t>(128, prompt_tokens.size() - offset));
         llama_batch batch = llama_batch_get_one(prompt_tokens.data() + offset, count);
         if (llama_decode(context, batch) != 0) {
             decode_failed = true;
@@ -122,7 +122,7 @@ Java_com_daffa_jarvis_LocalLlmEngine_nativeGenerate(
 
     std::string output;
     if (!decode_failed) {
-        const int limit = std::max(1, std::min(320, static_cast<int>(max_tokens)));
+        const int limit = std::max(1, std::min(96, static_cast<int>(max_tokens)));
         for (int i = 0; i < limit; ++i) {
             const llama_token token = llama_sampler_sample(sampler, context, -1);
             if (llama_vocab_is_eog(vocab, token)) break;
