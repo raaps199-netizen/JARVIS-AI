@@ -27,7 +27,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .android/debug.keystore
-          key: jarvis-debug-signing-key-v1
+          key: jarvis-debug-signing-key-v2
 
       - name: Ensure persistent Android debug signing key exists
         run: |
