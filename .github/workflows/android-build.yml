@@ -44,6 +44,11 @@ jobs:
           fi
           test -s "$ANDROID_USER_HOME/debug.keystore"
 
+      - name: Install Android NDK and CMake
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install "ndk;27.0.12077973" "cmake;3.22.1"
+
       - name: Verify Android build environment
         run: |
           java -version
@@ -58,6 +63,8 @@ jobs:
           gradle-version: "8.9"
 
       - name: Build debug APK
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: 2
         run: gradle --no-daemon :app:assembleDebug
 
       - name: Upload APK
