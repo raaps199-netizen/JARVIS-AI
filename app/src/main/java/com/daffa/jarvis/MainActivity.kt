@@ -91,7 +91,7 @@ class MainActivity : Activity() {
         addSectionTitle(content, "ANDROID APP CONTROL")
         appSearchInput = EditText(this).apply {
             hint = "Search installed apps..."
-            singleLine = true
+            setSingleLine(true)
             textSize = 16f
         }
         content.addView(appSearchInput, matchWidth())
