@@ -2,7 +2,6 @@ package com.daffa.jarvis
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 
 data class LaunchableApp(
     val label: String,
@@ -12,16 +11,19 @@ data class LaunchableApp(
 object AppCatalog {
     fun load(context: Context): List<LaunchableApp> {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val activities = context.packageManager.queryIntentActivities(
-            intent,
-            PackageManager.MATCH_DEFAULT_ONLY
-        )
+
+        // Do not use MATCH_DEFAULT_ONLY here. Launcher activities commonly
+        // declare MAIN + LAUNCHER without CATEGORY_DEFAULT, so that flag
+        // can hide otherwise normal installed apps from the catalog.
+        val activities = context.packageManager.queryIntentActivities(intent, 0)
+
         return activities
             .mapNotNull { info ->
                 val activityInfo = info.activityInfo ?: return@mapNotNull null
                 val packageName = activityInfo.packageName
-                val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
+                context.packageManager.getLaunchIntentForPackage(packageName)
                     ?: return@mapNotNull null
+
                 LaunchableApp(
                     label = info.loadLabel(context.packageManager).toString(),
                     packageName = packageName
