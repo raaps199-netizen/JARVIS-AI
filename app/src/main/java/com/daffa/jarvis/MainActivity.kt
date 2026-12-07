@@ -1,6 +1,7 @@
 package com.daffa.jarvis
 
 import android.app.Activity
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.Button
@@ -13,16 +14,26 @@ class MainActivity : Activity() {
     private val requestCode = 1001
 
     private val permissionListener =
-        Shizuku.OnRequestPermissionResultListener { code, grantResult ->
-            if (code == requestCode) {
-                refreshShizukuStatus()
-            }
+        Shizuku.OnRequestPermissionResultListener { code, _ ->
+            if (code == requestCode) refreshShizukuStatus()
         }
+
+    private val binderReceivedListener = Runnable { refreshShizukuStatus() }
+    private val binderDeadListener = Runnable {
+        shizukuStatus.text = "Shizuku: connection lost. Restart Shizuku and refresh."
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Shizuku.addRequestPermissionResultListener(permissionListener)
         buildDashboard()
+        Shizuku.addRequestPermissionResultListener(permissionListener)
+        Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
+        Shizuku.addBinderDeadListener(binderDeadListener)
+        refreshShizukuStatus()
+    }
+
+    override fun onResume() {
+        super.onResume()
         refreshShizukuStatus()
     }
 
@@ -32,39 +43,30 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(40, 56, 40, 40)
         }
-
-        val title = TextView(this).apply {
+        root.addView(TextView(this).apply {
             text = "JARVIS"
             textSize = 32f
             gravity = Gravity.CENTER
-        }
-
-        val subtitle = TextView(this).apply {
+        })
+        root.addView(TextView(this).apply {
             text = "Android System Assistant"
             textSize = 16f
             gravity = Gravity.CENTER
-        }
-
+        })
         shizukuStatus = TextView(this).apply {
             textSize = 16f
+            gravity = Gravity.CENTER
             setPadding(0, 48, 0, 24)
         }
-
-        val refreshButton = Button(this).apply {
+        root.addView(shizukuStatus)
+        root.addView(Button(this).apply {
             text = "Refresh Shizuku status"
             setOnClickListener { refreshShizukuStatus() }
-        }
-
-        val permissionButton = Button(this).apply {
+        })
+        root.addView(Button(this).apply {
             text = "Request Shizuku permission"
             setOnClickListener { requestShizukuPermission() }
-        }
-
-        root.addView(title)
-        root.addView(subtitle)
-        root.addView(shizukuStatus)
-        root.addView(refreshButton)
-        root.addView(permissionButton)
+        })
         setContentView(root)
     }
 
@@ -75,39 +77,44 @@ class MainActivity : Activity() {
             false
         }
 
-        val hasPermission = binderReady && Shizuku.checkSelfPermission() ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!binderReady) {
+            shizukuStatus.text = "Shizuku: not connected. Check that its service is running."
+            return
+        }
 
-        shizukuStatus.text = when {
-            !binderReady -> "Shizuku: not connected"
-            hasPermission -> "Shizuku: connected • permission granted"
-            else -> "Shizuku: connected • permission not granted"
+        val granted = try {
+            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        } catch (_: Exception) {
+            false
+        }
+
+        shizukuStatus.text = if (granted) {
+            "Shizuku: connected • permission granted"
+        } else {
+            "Shizuku: connected • permission not granted"
         }
     }
 
     private fun requestShizukuPermission() {
         if (!Shizuku.pingBinder()) {
-            shizukuStatus.text = "Start Shizuku, then refresh this screen."
+            shizukuStatus.text = "Shizuku service unavailable. Open Shizuku and check its status."
             return
         }
-
         if (Shizuku.isPreV11()) {
-            shizukuStatus.text = "Shizuku version is too old."
+            shizukuStatus.text = "Shizuku version is too old. Please update it."
             return
         }
-
-        if (Shizuku.checkSelfPermission() ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
+        if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
             refreshShizukuStatus()
-            return
+        } else {
+            Shizuku.requestPermission(requestCode)
         }
-
-        Shizuku.requestPermission(requestCode)
     }
 
     override fun onDestroy() {
         Shizuku.removeRequestPermissionResultListener(permissionListener)
+        Shizuku.removeBinderReceivedListener(binderReceivedListener)
+        Shizuku.removeBinderDeadListener(binderDeadListener)
         super.onDestroy()
     }
 }
