@@ -12,7 +12,6 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
 import android.view.Gravity
-import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -36,12 +35,10 @@ class MainActivity : Activity() {
     private lateinit var voiceInputStatus: TextView
     private lateinit var voiceOutputStatus: TextView
     private lateinit var voiceEngine: VoiceEngine
-    private lateinit var aiEngine: AiEngine
-    private lateinit var aiEndpointInput: EditText
-    private lateinit var aiTokenInput: EditText
-    private lateinit var aiStatus: TextView
-    private lateinit var aiResponseOutput: TextView
-    private val conversationHistory = mutableListOf<JarvisChatMessage>()
+    private lateinit var localBrainStatus: TextView
+    private lateinit var localBrainOutput: TextView
+    private var latestLocalReply = ""
+    private val localConversationHistory = mutableListOf<String>()
     private val requestCode = 1001
     private val microphoneRequestCode = 1002
     private val backgroundExecutor = Executors.newSingleThreadExecutor()
@@ -63,7 +60,6 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         buildDashboard()
         initializeVoiceEngine()
-        initializeAiEngine()
         Shizuku.addRequestPermissionResultListener(permissionListener)
         Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
         Shizuku.addBinderDeadListener(binderDeadListener)
@@ -128,30 +124,18 @@ class MainActivity : Activity() {
             setPadding(0, 8, 0, 8)
         })
 
-        addSectionTitle(content, "AI BRAIN • GEMINI")
-        aiStatus = addOutput(content, "AI backend belum dikonfigurasi.")
-        aiEndpointInput = EditText(this).apply {
-            hint = "Backend URL (https://...)"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setSingleLine(true)
-            textSize = 15f
-        }
-        content.addView(aiEndpointInput, matchWidth())
-        aiTokenInput = EditText(this).apply {
-            hint = "Access token backend (disimpan terenkripsi)"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setSingleLine(true)
-            textSize = 15f
-        }
-        content.addView(aiTokenInput, matchWidth())
-        addButton(content, "Save AI connection") { saveAiConnection() }
-        addButton(content, "Ask Jarvis AI") { askJarvisAi() }
-        aiResponseOutput = addOutput(content, "AI response will appear here.")
-        addButton(content, "Read AI response aloud") {
-            voiceEngine.speak(aiResponseOutput.text.toString())
+        addSectionTitle(content, "LOCAL COMMAND BRAIN • OFFLINE")
+        localBrainStatus = addOutput(
+            content,
+            "Local command engine siap. Perintah diproses di perangkat tanpa mengirim teks ke server."
+        )
+        addButton(content, "Process command locally") { askJarvisLocally() }
+        localBrainOutput = addOutput(content, "Jarvis belum menerima perintah.")
+        addButton(content, "Read Jarvis response aloud") {
+            if (latestLocalReply.isNotBlank()) voiceEngine.speak(latestLocalReply)
         }
         content.addView(TextView(this).apply {
-            text = "Voice input only fills the command field. Jarvis sends it to AI only after you tap Ask Jarvis AI."
+            text = "Contoh: 'Buka WhatsApp', 'Cek baterai dan penyimpanan', atau 'Bantuan'. Input suara tidak menjalankan perintah sampai tombol ditekan."
             textSize = 12f
             setPadding(0, 8, 0, 8)
         })
@@ -230,85 +214,35 @@ class MainActivity : Activity() {
     }
 
 
-    private fun initializeAiEngine() {
-        aiEngine = AiEngine(this)
-        val config = aiEngine.loadConfig()
-        if (config != null) {
-            aiEndpointInput.setText(config.endpoint)
-            aiStatus.text = "AI backend tersimpan. Siap menerima perintah."
-        } else {
-            aiStatus.text = "Masukkan URL backend dan access token untuk menghubungkan AI."
-        }
-    }
-
-    private fun saveAiConnection() {
-        val endpoint = aiEndpointInput.text.toString().trim()
-        val token = aiTokenInput.text.toString().trim()
-        try {
-            aiEngine.saveConfig(endpoint, token)
-            aiTokenInput.setText("")
-            aiStatus.text = "Koneksi AI tersimpan. Access token dienkripsi di perangkat."
-        } catch (error: Exception) {
-            aiStatus.text = "Gagal menyimpan koneksi AI: " +
-                (error.message ?: error.javaClass.simpleName)
-        }
-    }
-
-    private fun askJarvisAi() {
+    private fun askJarvisLocally() {
         val message = voiceTranscriptInput.text.toString().trim()
         if (message.isBlank()) {
-            aiStatus.text = "Tulis atau ucapkan perintah terlebih dahulu."
-            return
-        }
-        if (aiEngine.loadConfig() == null) {
-            aiStatus.text = "Koneksi AI belum siap. Simpan backend URL dan access token dulu."
+            localBrainStatus.text = "Tulis atau ucapkan perintah terlebih dahulu."
             return
         }
 
-        aiStatus.text = "Jarvis sedang menghubungi Gemini..."
-        aiResponseOutput.text = "Memproses perintah..."
-        val historySnapshot = conversationHistory.toList()
-        val deviceContext = buildDeviceContext()
+        val result = LocalCommandEngine.interpret(message, installedApps)
+        latestLocalReply = result.reply
+        localConversationHistory.add("Kamu: $message")
+        localConversationHistory.add("Jarvis: ${result.reply}")
+        while (localConversationHistory.size > 10) {
+            localConversationHistory.removeAt(0)
+        }
 
-        backgroundExecutor.execute {
-            val outcome = try {
-                aiEngine.ask(message, historySnapshot, deviceContext)
-            } catch (error: Exception) {
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        aiStatus.text = "AI gagal: " +
-                            (error.message ?: error.javaClass.simpleName)
-                        aiResponseOutput.text = "Permintaan belum berhasil diproses."
-                    }
-                }
-                return@execute
-            }
+        localBrainStatus.text = result.status
+        localBrainOutput.text = localConversationHistory.joinToString("\n\n")
 
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-
-                conversationHistory.add(JarvisChatMessage("user", message))
-                conversationHistory.add(JarvisChatMessage("assistant", outcome.reply))
-                if (conversationHistory.size > 12) {
-                    conversationHistory.subList(0, conversationHistory.size - 12).clear()
-                }
-
-                aiStatus.text = "Gemini merespons. Aksi: " + outcome.actionType
-                aiResponseOutput.text = outcome.reply
-
-                when (outcome.actionType) {
-                    "open_app" -> openAppByQuery(outcome.actionQuery)
-                    "device_overview" -> runDeviceOverview()
-                    else -> Unit
-                }
-            }
+        when (result.actionType) {
+            "open_app" -> openAppByQuery(result.actionQuery)
+            "device_overview" -> runDeviceOverview()
+            else -> Unit
         }
     }
 
     private fun openAppByQuery(query: String) {
         val normalized = query.trim().lowercase(Locale.ROOT)
         if (normalized.isBlank()) {
-            appStatus.text = "AI tidak memberikan nama aplikasi."
+            appStatus.text = "Nama aplikasi tidak tersedia."
             return
         }
 
@@ -325,34 +259,6 @@ class MainActivity : Activity() {
             0 -> appStatus.text = "Aplikasi '$query' tidak ditemukan di daftar aplikasi."
             1 -> launchApp(matches.first())
             else -> appStatus.text = "Nama '$query' cocok dengan beberapa aplikasi. Cari dan pilih secara manual."
-        }
-    }
-
-    private fun buildDeviceContext(): String {
-        return try {
-            val batteryIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-            val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
-            val battery = if (level >= 0 && scale > 0) {
-                (level * 100 / scale).toString() + "%"
-            } else {
-                "unknown"
-            }
-
-            val memory = ActivityManager.MemoryInfo()
-            (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memory)
-            val storage = StatFs(Environment.getDataDirectory().path)
-
-            "Manufacturer: " + Build.MANUFACTURER +
-                "; model: " + Build.MODEL +
-                "; Android: " + Build.VERSION.RELEASE +
-                "; battery: " + battery +
-                "; RAM available: " + formatBytes(memory.availMem) +
-                "; storage available: " + formatBytes(storage.availableBytes)
-        } catch (_: Exception) {
-            "Manufacturer: " + Build.MANUFACTURER +
-                "; model: " + Build.MODEL +
-                "; Android: " + Build.VERSION.RELEASE
         }
     }
 
