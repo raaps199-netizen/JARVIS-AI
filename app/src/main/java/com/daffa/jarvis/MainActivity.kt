@@ -323,7 +323,6 @@ class MainActivity : Activity() {
     private fun handleLocalCommand(message: String): Boolean {
         val result = LocalCommandEngine.interpret(message, installedApps)
         val recognized = result.actionType != "none" ||
-            result.status != "Local command engine selesai memproses perintah." ||
             result.reply.startsWith("Halo.") ||
             result.reply.startsWith("Perintah yang tersedia:")
         if (!recognized) return false
