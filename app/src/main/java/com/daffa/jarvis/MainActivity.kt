@@ -275,6 +275,7 @@ class MainActivity : Activity() {
             cloudAiStatus.text = "Jarvis masih memproses pesan sebelumnya."
             return
         }
+        if (handleLocalCommand(message)) return
         if (!cloudAiEngine.hasAccessKey) {
             cloudAiStatus.text = "Simpan Worker access key terlebih dahulu."
             return
@@ -317,6 +318,46 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun handleLocalCommand(message: String): Boolean {
+        val result = LocalCommandEngine.interpret(message, installedApps)
+        val recognized = result.actionType != "none" ||
+            result.status != "Local command engine selesai memproses perintah." ||
+            result.reply.startsWith("Halo.") ||
+            result.reply.startsWith("Perintah yang tersedia:")
+        if (!recognized) return false
+
+        val reply = when (result.actionType) {
+            "open_app" -> {
+                val target = installedApps.firstOrNull {
+                    it.label.equals(result.actionQuery, ignoreCase = true)
+                }
+                if (target != null && CommandPolicy.canExecuteAutomatically(CommandRisk.OPEN_APP)) {
+                    launchApp(target)
+                    "Oke, gue buka ${target.label}."
+                } else {
+                    "Aplikasi tidak ditemukan atau tidak bisa dibuka."
+                }
+            }
+            "device_overview" -> collectDeviceOverview()
+            else -> result.reply
+        }
+
+        aiHistory.add(message to reply)
+        while (aiHistory.size > 6) aiHistory.removeAt(0)
+        latestCloudReply = reply
+        cloudAiStatus.text = if (result.actionType == "none") {
+            "Jarvis menjawab secara lokal."
+        } else {
+            "Perintah lokal selesai: ${result.actionType}."
+        }
+        cloudAiOutput.text = aiHistory.takeLast(6).joinToString("\\n\\n") { (user, assistant) ->
+            "Kamu: $user\\n\\nJarvis: $assistant"
+        }
+        cloudAiOutput.visibility = View.VISIBLE
+        cloudAiOutput.invalidate()
+        return true
     }
 
     private fun renderAiHistory(pendingUser: String? = null, pendingReply: String? = null): String {
@@ -449,45 +490,52 @@ class MainActivity : Activity() {
     private fun runDeviceOverview() {
         deviceOverviewOutput.text = "Reading device information..."
         backgroundExecutor.execute {
-            val result = try {
-                val batteryIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-                val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-                val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
-                val percent = if (level >= 0 && scale > 0) level * 100 / scale else -1
-                val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)
-                    ?: BatteryManager.BATTERY_STATUS_UNKNOWN
-                val charging = when (status) {
-                    BatteryManager.BATTERY_STATUS_CHARGING -> "Charging"
-                    BatteryManager.BATTERY_STATUS_FULL -> "Full"
-                    BatteryManager.BATTERY_STATUS_DISCHARGING, BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Not charging"
-                    else -> "Unknown"
-                }
-                val memory = ActivityManager.MemoryInfo()
-                (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memory)
-                val storage = StatFs(Environment.getDataDirectory().path)
-                val total = storage.totalBytes
-                val available = storage.availableBytes
-                val used = (total - available).coerceAtLeast(0L)
-                val battery = if (percent >= 0) "$percent% • $charging" else "Unavailable"
-                """
-                    DEVICE OVERVIEW
-                    Manufacturer: ${Build.MANUFACTURER}
-                    Model: ${Build.MODEL}
-                    Android version: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})
-                    Battery: $battery
-                    RAM total: ${formatBytes(memory.totalMem)}
-                    RAM available: ${formatBytes(memory.availMem)}
-                    Storage used: ${formatBytes(used)}
-                    Storage available: ${formatBytes(available)}
-                    Storage total: ${formatBytes(total)}
-                    Read-only device information. No settings were changed.
-                """.trimIndent()
-            } catch (error: Exception) {
-                "DEVICE OVERVIEW FAILED\n${error.javaClass.simpleName}: ${error.message ?: "No additional details"}"
-            }
+            val result = collectDeviceOverview()
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) deviceOverviewOutput.text = result
             }
+        }
+    }
+
+    private fun collectDeviceOverview(): String {
+        return try {
+            val batteryIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+            val percent = if (level >= 0 && scale > 0) level * 100 / scale else -1
+            val status = batteryIntent?.getIntExtra(
+                BatteryManager.EXTRA_STATUS,
+                BatteryManager.BATTERY_STATUS_UNKNOWN
+            ) ?: BatteryManager.BATTERY_STATUS_UNKNOWN
+            val charging = when (status) {
+                BatteryManager.BATTERY_STATUS_CHARGING -> "Charging"
+                BatteryManager.BATTERY_STATUS_FULL -> "Full"
+                BatteryManager.BATTERY_STATUS_DISCHARGING,
+                BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "Not charging"
+                else -> "Unknown"
+            }
+            val memory = ActivityManager.MemoryInfo()
+            (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memory)
+            val storage = StatFs(Environment.getDataDirectory().path)
+            val total = storage.totalBytes
+            val available = storage.availableBytes
+            val used = (total - available).coerceAtLeast(0L)
+            val battery = if (percent >= 0) "$percent% • $charging" else "Unavailable"
+            """
+                DEVICE OVERVIEW
+                Manufacturer: ${Build.MANUFACTURER}
+                Model: ${Build.MODEL}
+                Android version: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})
+                Battery: $battery
+                RAM total: ${formatBytes(memory.totalMem)}
+                RAM available: ${formatBytes(memory.availMem)}
+                Storage used: ${formatBytes(used)}
+                Storage available: ${formatBytes(available)}
+                Storage total: ${formatBytes(total)}
+                Read-only device information. No settings were changed.
+            """.trimIndent()
+        } catch (error: Exception) {
+            "DEVICE OVERVIEW FAILED\\n${error.javaClass.simpleName}: ${error.message ?: "No additional details"}"
         }
     }
 
