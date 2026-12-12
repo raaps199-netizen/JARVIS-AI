@@ -458,7 +458,7 @@ class MainActivity : Activity() {
             } catch (error: Exception) {
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
-                        voiceOutputStatus.text = "Fish Audio belum siap: \${error.message ?: "Worker belum diperbarui"}. Memakai TTS Android."
+                        voiceOutputStatus.text = "Fish Audio belum siap: ${error.message ?: "Worker belum diperbarui"}. Memakai TTS Android."
                         voiceEngine.speak(text)
                     }
                 }
