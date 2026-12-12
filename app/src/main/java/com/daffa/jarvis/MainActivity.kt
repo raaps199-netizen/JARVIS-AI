@@ -494,16 +494,19 @@ class MainActivity : Activity() {
     private fun addSectionTitle(parent: LinearLayout, title: String) {
         parent.addView(TextView(this).apply {
             text = title
-            textSize = 18f
-            setPadding(0, 36, 0, 12)
+            textSize = 12f
+            letterSpacing = 0.12f
+            setTextColor(Color.rgb(133, 166, 220))
+            setPadding(0, dp(18), 0, dp(8))
         })
     }
 
     private fun addOutput(parent: LinearLayout, initial: String): TextView {
         return TextView(this).apply {
             text = initial
-            textSize = 14f
-            setPadding(0, 12, 0, 12)
+            textSize = 13f
+            setTextColor(Color.rgb(191, 203, 224))
+            setPadding(dp(2), dp(8), dp(2), dp(8))
             parent.addView(this, matchWidth())
         }
     }
@@ -511,8 +514,13 @@ class MainActivity : Activity() {
     private fun addButton(parent: LinearLayout, label: String, action: () -> Unit) {
         parent.addView(Button(this).apply {
             text = label
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            background = roundedBackground(Color.rgb(48, 91, 160), dp(12))
+            setPadding(dp(12), dp(5), dp(12), dp(5))
             setOnClickListener { action() }
-        }, matchWidth())
+        }, sectionParams())
     }
 
     private fun matchWidth() = LinearLayout.LayoutParams(
