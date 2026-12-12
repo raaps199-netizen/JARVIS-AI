@@ -38,6 +38,8 @@ class MainActivity : Activity() {
     private lateinit var voiceInputStatus: TextView
     private lateinit var voiceOutputStatus: TextView
     private lateinit var voiceEngine: VoiceEngine
+    private lateinit var fishAudioEngine: FishAudioEngine
+    private var fishAutoReadEnabled = false
     private lateinit var cloudAiStatus: TextView
     private lateinit var cloudAiOutput: TextView
     private lateinit var cloudAiInput: EditText
@@ -66,6 +68,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         cloudAiEngine = CloudAiEngine(this)
+        fishAudioEngine = FishAudioEngine(this)
+        fishAutoReadEnabled = getSharedPreferences("jarvis_voice", MODE_PRIVATE).getBoolean("fish_auto_read", false)
         buildDashboard()
         initializeVoiceEngine()
         Shizuku.addRequestPermissionResultListener(permissionListener)
@@ -148,8 +152,8 @@ class MainActivity : Activity() {
             sendToCloudAi(cloudAiInput.text.toString())
             cloudAiInput.setText("")
         }
-        addButton(chatCard, "Bacakan jawaban Jarvis") {
-            if (latestCloudReply.isNotBlank()) voiceEngine.speak(latestCloudReply)
+        addButton(chatCard, "Bacakan jawaban dengan Fish Audio") {
+            if (latestCloudReply.isNotBlank()) speakWithFishAudio(latestCloudReply)
         }
         content.addView(chatCard, sectionParams())
 
@@ -172,8 +176,19 @@ class MainActivity : Activity() {
         addButton(voiceCard, "Kirim transkripsi ke Jarvis") {
             sendToCloudAi(voiceTranscriptInput.text.toString())
         }
-        voiceOutputStatus = addOutput(voiceCard, "Menyiapkan output suara...")
-        addButton(voiceCard, "Hentikan suara") { voiceEngine.stopSpeaking() }
+        voiceOutputStatus = addOutput(voiceCard, "Fish Audio belum dikonfigurasi pada Worker.")
+        addButton(voiceCard, if (fishAutoReadEnabled) "Auto-bacakan: AKTIF" else "Auto-bacakan: MATI") {
+            fishAutoReadEnabled = !fishAutoReadEnabled
+            getSharedPreferences("jarvis_voice", MODE_PRIVATE).edit()
+                .putBoolean("fish_auto_read", fishAutoReadEnabled).apply()
+            (it as? Button)?.text = if (fishAutoReadEnabled) "Auto-bacakan: AKTIF" else "Auto-bacakan: MATI"
+            voiceOutputStatus.text = if (fishAutoReadEnabled) "Jawaban baru akan dibacakan dengan Fish Audio." else "Auto-bacakan Fish Audio dimatikan."
+        }
+        addButton(voiceCard, "Hentikan audio") {
+            fishAudioEngine.stop()
+            voiceEngine.stopSpeaking()
+            voiceOutputStatus.text = "Pemutaran suara dihentikan."
+        }
         content.addView(voiceCard, sectionParams())
 
         addCollapsibleSection(content, "Pengaturan AI cloud", false) {
@@ -409,10 +424,42 @@ class MainActivity : Activity() {
                         }
                         cloudAiOutput.visibility = View.VISIBLE
                         cloudAiOutput.invalidate()
+                        if (fishAutoReadEnabled) {
+                            backgroundExecutor.execute { speakWithFishAudio(reply) }
+                        }
                     } else {
                         cloudAiStatus.text = "AI cloud belum bisa menjawab: ${error ?: "Respons kosong"}"
                         cloudAiOutput.text = renderAiHistory(message, "Gagal mendapatkan jawaban.")
                     }
+                }
+            }
+        }
+    }
+
+    private fun speakWithFishAudio(text: String) {
+        if (text.isBlank()) return
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed) voiceOutputStatus.text = "Mengirim teks ke Fish Audio..."
+        }
+        try {
+            val audio = cloudAiEngine.synthesizeSpeech(text)
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    try {
+                        fishAudioEngine.play(audio) { status ->
+                            if (!isFinishing && !isDestroyed) voiceOutputStatus.text = status
+                        }
+                    } catch (error: Exception) {
+                        voiceOutputStatus.text = "Fish Audio gagal diputar. Menggunakan suara Android."
+                        voiceEngine.speak(text)
+                    }
+                }
+            }
+        } catch (error: Exception) {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    voiceOutputStatus.text = "Fish Audio belum siap: \${error.message ?: "Worker belum diperbarui"}. Memakai TTS Android."
+                    voiceEngine.speak(text)
                 }
             }
         }
@@ -727,6 +774,7 @@ class MainActivity : Activity() {
         Shizuku.removeBinderReceivedListener(binderReceivedListener)
         Shizuku.removeBinderDeadListener(binderDeadListener)
         if (::voiceEngine.isInitialized) voiceEngine.shutdown()
+        if (::fishAudioEngine.isInitialized) fishAudioEngine.release()
         backgroundExecutor.shutdown()
         super.onDestroy()
     }
