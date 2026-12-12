@@ -352,8 +352,8 @@ class MainActivity : Activity() {
         } else {
             "Perintah lokal selesai: ${result.actionType}."
         }
-        cloudAiOutput.text = aiHistory.takeLast(6).joinToString("\\n\\n") { (user, assistant) ->
-            "Kamu: $user\\n\\nJarvis: $assistant"
+        cloudAiOutput.text = aiHistory.takeLast(6).joinToString("\n\n") { (user, assistant) ->
+            "Kamu: $user\n\nJarvis: $assistant"
         }
         cloudAiOutput.visibility = View.VISIBLE
         cloudAiOutput.invalidate()
