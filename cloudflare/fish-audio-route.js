@@ -32,7 +32,8 @@ export async function handleFishAudioTts(request, env) {
       text,
       format: "mp3",
       normalize: true,
-      language: "id"
+      language: "id",
+      reference_id: env.FISH_VOICE_ID
     })
   });
 
