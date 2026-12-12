@@ -1,27 +1,16 @@
 # Jarvis Android
 
-Native Android companion for the Jarvis personal assistant project.
+Native Android assistant with Shizuku diagnostics, app launching, Indonesian voice input/output, and Cloudflare Workers AI chat.
 
-## Current milestone
+## Cloud AI setup
 
-Phase 1: Android foundation.
+1. Deploy the Cloudflare Worker configured with the `AI` binding and a `JARVIS_ACCESS_KEY` secret.
+2. Install the APK and enter the same Worker access key in the Cloud AI section.
+3. The app stores the access key encrypted with an Android Keystore AES-GCM key. It is not committed to this repository.
+4. Chat requests are sent over HTTPS to the Worker endpoint.
 
-- Kotlin Android application
-- Shizuku Binder availability check
-- Shizuku permission request
-- GitHub Actions debug APK build
+The Worker should accept POST JSON shaped as `{ "message": "...", "history": [{ "role": "user|assistant", "content": "..." }] }` and return `{ "success": true, "reply": "..." }`.
 
 ## Build
 
-The GitHub Actions workflow builds a debug APK on every push to `main`, and can also be started manually from the Actions tab.
-
-## Device setup
-
-1. Install and start Shizuku on the Android device.
-2. Install the Jarvis debug APK.
-3. Open Jarvis and refresh the Shizuku status.
-4. Tap Request Shizuku permission and approve it in Shizuku.
-
-## Security
-
-Jarvis does not bypass Android lock-screen authentication. Sensitive actions should be governed by the user's permission policy and Android's own permission system.
+GitHub Actions builds the Android debug APK. The project no longer compiles a local llama.cpp runtime or downloads local Qwen model files.

@@ -1,5 +1,5 @@
-# Jarvis backend
+# Jarvis cloud backend
 
-The remote Gemini API endpoint has been intentionally disabled.
+The Android app talks directly to the Cloudflare Worker endpoint configured in `CloudAiEngine.kt`.
 
-Jarvis currently processes supported commands locally on the Android device. No Gemini API key or other provider credential is required by the app.
+The Worker owns the Workers AI binding named `AI` and the `JARVIS_ACCESS_KEY` secret. The app prompts for that access key at runtime and stores it encrypted with Android Keystore. Never commit the access key to this repository.
