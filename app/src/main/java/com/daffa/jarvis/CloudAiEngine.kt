@@ -91,6 +91,45 @@ class CloudAiEngine(context: Context) {
         }
     }
 
+    fun synthesizeSpeech(text: String): ByteArray {
+        val accessKey = loadAccessKey()
+            ?: throw IllegalStateException("Worker access key belum disimpan.")
+        val cleanText = text.trim().take(3000)
+        require(cleanText.isNotBlank()) { "Teks suara kosong." }
+
+        val body = JSONObject()
+            .put("text", cleanText)
+            .put("format", "mp3")
+            .toString()
+            .toByteArray(Charsets.UTF_8)
+
+        val connection = (URL("$WORKER_URL/tts").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 20_000
+            readTimeout = 120_000
+            doOutput = true
+            useCaches = false
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("Accept", "audio/mpeg, application/json")
+            setRequestProperty("Authorization", "Bearer $accessKey")
+        }
+
+        try {
+            connection.outputStream.use { it.write(body) }
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                val detail = connection.errorStream?.bufferedReader(Charsets.UTF_8)
+                    ?.use { it.readText() }.orEmpty().take(500)
+                throw IllegalStateException("Fish Audio Worker gagal (HTTP $status): $detail")
+            }
+            val audio = connection.inputStream.use { it.readBytes() }
+            if (audio.isEmpty()) throw IllegalStateException("Fish Audio mengembalikan audio kosong.")
+            return audio
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     private fun loadAccessKey(): String? {
         val stored = preferences.getString(KEY_CIPHERTEXT, null) ?: return null
         val packed = Base64.decode(stored, Base64.NO_WRAP)
