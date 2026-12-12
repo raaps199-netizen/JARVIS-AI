@@ -304,10 +304,8 @@ class MainActivity : Activity() {
                         val visibleHistory = aiHistory.takeLast(6).joinToString("\n\n") { (user, assistant) ->
                             "Kamu: $user\n\nJarvis: $assistant"
                         }
-                        cloudAiOutput.text = if (visibleHistory.isBlank()) {
+                        cloudAiOutput.text = visibleHistory.ifBlank {
                             "Kamu: $message\n\nJarvis: $reply"
-                        } else {
-                            "$visibleHistory\n\nKamu: $message\n\nJarvis: $reply"
                         }
                         cloudAiOutput.visibility = View.VISIBLE
                         cloudAiOutput.invalidate()
