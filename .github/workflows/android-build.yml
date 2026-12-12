@@ -72,7 +72,9 @@ jobs:
           cp "$MODEL/joiner-epoch-13-avg-2-chunk-16-left-64.int8.onnx" app/src/main/assets/jarvis-kws/
           cp "$MODEL/tokens.txt" app/src/main/assets/jarvis-kws/
           test -s "$MODEL/en.phone"
-          python3 -m pip install --no-cache-dir sherpa-onnx
+          apt-get update
+          apt-get install -y --no-install-recommends python3-pip
+          python3 -m pip install --break-system-packages --no-cache-dir sherpa-onnx
           command -v sherpa-onnx-cli
           printf 'HEY JARVIS @HEY_JARVIS\n' > /tmp/jarvis-kws/keywords_raw.txt
           sherpa-onnx-cli text2token \
