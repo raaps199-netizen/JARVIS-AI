@@ -43,6 +43,7 @@ class MainActivity : Activity() {
     private var fishAutoReadEnabled = false
     private lateinit var cloudAiStatus: TextView
     private lateinit var cloudAiOutput: TextView
+    private lateinit var conversationScroll: ScrollView
     private lateinit var cloudAiInput: EditText
     private lateinit var cloudKeyInput: EditText
     private lateinit var cloudAiEngine: CloudAiEngine
@@ -121,8 +122,9 @@ class MainActivity : Activity() {
         cloudAiStatus = addOutput(chatCard,
             if (cloudAiEngine.hasAccessKey) "Terhubung ke konfigurasi cloud. Siap menerima pesan."
             else "Access key Worker belum disimpan.")
-        val conversationScroll = ScrollView(this).apply {
-            isFillViewport = true
+        conversationScroll = ScrollView(this).apply {
+            isFillViewport = false
+            isNestedScrollingEnabled = false
             background = roundedBackground(Color.rgb(14, 22, 39), dp(14))
             setPadding(dp(12), dp(8), dp(12), dp(8))
         }
@@ -132,6 +134,15 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(225, 232, 244))
             setPadding(dp(4), dp(8), dp(4), dp(8))
             setTextIsSelectable(true)
+        }
+        conversationScroll.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN,
+                android.view.MotionEvent.ACTION_MOVE -> scroll.requestDisallowInterceptTouchEvent(true)
+                android.view.MotionEvent.ACTION_UP,
+                android.view.MotionEvent.ACTION_CANCEL -> scroll.requestDisallowInterceptTouchEvent(false)
+            }
+            false
         }
         conversationScroll.addView(cloudAiOutput)
         chatCard.addView(conversationScroll, LinearLayout.LayoutParams(
@@ -400,6 +411,7 @@ class MainActivity : Activity() {
         cloudAiBusy = true
         cloudAiStatus.text = "Menghubungkan ke Cloudflare Workers AI..."
         cloudAiOutput.text = renderAiHistory(message, "Menghubungkan ke AI cloud...")
+        scrollConversationToBottom()
         val historySnapshot = aiHistory.toList()
         backgroundExecutor.execute {
             var reply = ""
@@ -425,15 +437,24 @@ class MainActivity : Activity() {
                         }
                         cloudAiOutput.visibility = View.VISIBLE
                         cloudAiOutput.invalidate()
+                        scrollConversationToBottom()
                         if (fishAutoReadEnabled) {
                             speakWithFishAudio(reply)
                         }
                     } else {
                         cloudAiStatus.text = "AI cloud belum bisa menjawab: ${error ?: "Respons kosong"}"
                         cloudAiOutput.text = renderAiHistory(message, "Gagal mendapatkan jawaban.")
+                        scrollConversationToBottom()
                     }
                 }
             }
+        }
+    }
+
+    private fun scrollConversationToBottom() {
+        if (!::conversationScroll.isInitialized) return
+        conversationScroll.post {
+            conversationScroll.fullScroll(View.FOCUS_DOWN)
         }
     }
 
