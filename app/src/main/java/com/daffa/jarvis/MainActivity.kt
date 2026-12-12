@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var voiceOutputStatus: TextView
     private lateinit var voiceEngine: VoiceEngine
     private lateinit var fishAudioEngine: FishAudioEngine
+    private lateinit var fishAutoReadButton: Button
     private var fishAutoReadEnabled = false
     private lateinit var cloudAiStatus: TextView
     private lateinit var cloudAiOutput: TextView
@@ -177,11 +178,11 @@ class MainActivity : Activity() {
             sendToCloudAi(voiceTranscriptInput.text.toString())
         }
         voiceOutputStatus = addOutput(voiceCard, "Fish Audio belum dikonfigurasi pada Worker.")
-        addButton(voiceCard, if (fishAutoReadEnabled) "Auto-bacakan: AKTIF" else "Auto-bacakan: MATI") {
+        fishAutoReadButton = addButton(voiceCard, if (fishAutoReadEnabled) "Auto-bacakan: AKTIF" else "Auto-bacakan: MATI") {
             fishAutoReadEnabled = !fishAutoReadEnabled
             getSharedPreferences("jarvis_voice", MODE_PRIVATE).edit()
                 .putBoolean("fish_auto_read", fishAutoReadEnabled).apply()
-            (it as? Button)?.text = if (fishAutoReadEnabled) "Auto-bacakan: AKTIF" else "Auto-bacakan: MATI"
+            fishAutoReadButton.text = if (fishAutoReadEnabled) "Auto-bacakan: AKTIF" else "Auto-bacakan: MATI"
             voiceOutputStatus.text = if (fishAutoReadEnabled) "Jawaban baru akan dibacakan dengan Fish Audio." else "Auto-bacakan Fish Audio dimatikan."
         }
         addButton(voiceCard, "Hentikan audio") {
@@ -425,7 +426,7 @@ class MainActivity : Activity() {
                         cloudAiOutput.visibility = View.VISIBLE
                         cloudAiOutput.invalidate()
                         if (fishAutoReadEnabled) {
-                            backgroundExecutor.execute { speakWithFishAudio(reply) }
+                            speakWithFishAudio(reply)
                         }
                     } else {
                         cloudAiStatus.text = "AI cloud belum bisa menjawab: ${error ?: "Respons kosong"}"
@@ -438,28 +439,28 @@ class MainActivity : Activity() {
 
     private fun speakWithFishAudio(text: String) {
         if (text.isBlank()) return
-        runOnUiThread {
-            if (!isFinishing && !isDestroyed) voiceOutputStatus.text = "Mengirim teks ke Fish Audio..."
-        }
-        try {
-            val audio = cloudAiEngine.synthesizeSpeech(text)
-            runOnUiThread {
-                if (!isFinishing && !isDestroyed) {
-                    try {
-                        fishAudioEngine.play(audio) { status ->
-                            if (!isFinishing && !isDestroyed) voiceOutputStatus.text = status
+        voiceOutputStatus.text = "Mengirim teks ke Fish Audio..."
+        backgroundExecutor.execute {
+            try {
+                val audio = cloudAiEngine.synthesizeSpeech(text)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        try {
+                            fishAudioEngine.play(audio) { status ->
+                                if (!isFinishing && !isDestroyed) voiceOutputStatus.text = status
+                            }
+                        } catch (error: Exception) {
+                            voiceOutputStatus.text = "Fish Audio gagal diputar. Menggunakan suara Android."
+                            voiceEngine.speak(text)
                         }
-                    } catch (error: Exception) {
-                        voiceOutputStatus.text = "Fish Audio gagal diputar. Menggunakan suara Android."
-                        voiceEngine.speak(text)
                     }
                 }
-            }
-        } catch (error: Exception) {
-            runOnUiThread {
-                if (!isFinishing && !isDestroyed) {
-                    voiceOutputStatus.text = "Fish Audio belum siap: \${error.message ?: "Worker belum diperbarui"}. Memakai TTS Android."
-                    voiceEngine.speak(text)
+            } catch (error: Exception) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        voiceOutputStatus.text = "Fish Audio belum siap: \${error.message ?: "Worker belum diperbarui"}. Memakai TTS Android."
+                        voiceEngine.speak(text)
+                    }
                 }
             }
         }
@@ -558,8 +559,8 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun addButton(parent: LinearLayout, label: String, action: () -> Unit) {
-        parent.addView(Button(this).apply {
+    private fun addButton(parent: LinearLayout, label: String, action: () -> Unit): Button {
+        val button = Button(this).apply {
             text = label
             isAllCaps = false
             textSize = 14f
@@ -567,7 +568,9 @@ class MainActivity : Activity() {
             background = roundedBackground(Color.rgb(48, 91, 160), dp(12))
             setPadding(dp(12), dp(5), dp(12), dp(5))
             setOnClickListener { action() }
-        }, sectionParams())
+        }
+        parent.addView(button, sectionParams())
+        return button
     }
 
     private fun matchWidth() = LinearLayout.LayoutParams(
