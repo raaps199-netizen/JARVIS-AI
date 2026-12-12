@@ -6,6 +6,8 @@ import android.app.ActivityManager
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -79,117 +81,215 @@ class MainActivity : Activity() {
     }
 
     private fun buildDashboard() {
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.rgb(10, 15, 28))
+            isFillViewport = true
+        }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(40, 48, 40, 48)
+            setPadding(dp(18), dp(24), dp(18), dp(28))
         }
-        content.addView(TextView(this).apply {
+
+        val header = makeCard()
+        header.addView(TextView(this).apply {
             text = "JARVIS"
-            textSize = 32f
-            gravity = Gravity.CENTER
+            textSize = 30f
+            setTextColor(Color.WHITE)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
         })
-        content.addView(TextView(this).apply {
-            text = "Android System Assistant"
-            textSize = 16f
-            gravity = Gravity.CENTER
+        header.addView(TextView(this).apply {
+            text = "PERSONAL AI ASSISTANT"
+            textSize = 11f
+            letterSpacing = 0.16f
+            setTextColor(Color.rgb(133, 166, 220))
+            setPadding(0, dp(3), 0, dp(12))
         })
-        addSectionTitle(content, "SHIZUKU CONNECTION")
-        shizukuStatus = addOutput(content, "Checking Shizuku status...")
-        addButton(content, "Refresh Shizuku status") { refreshShizukuStatus() }
-        addButton(content, "Request Shizuku permission") { requestShizukuPermission() }
+        header.addView(TextView(this).apply {
+            text = "Gemma Cloud  •  Android Control"
+            textSize = 13f
+            setTextColor(Color.rgb(191, 203, 224))
+        })
+        content.addView(header, sectionParams())
 
-        addSectionTitle(content, "SYSTEM DIAGNOSTICS")
-        addButton(content, "Run read-only system check") { runReadOnlySystemCheck() }
-        diagnosticOutput = addOutput(content, "System check has not been run.")
-
-        addSectionTitle(content, "DEVICE OVERVIEW")
-        addButton(content, "Show device overview") { runDeviceOverview() }
-        deviceOverviewOutput = addOutput(content, "Device overview has not been loaded.")
-
-        addSectionTitle(content, "VOICE INTELLIGENCE")
-        voiceInputStatus = addOutput(content, "Voice input has not started.")
-        voiceTranscriptInput = EditText(this).apply {
-            hint = "Spoken command will appear here..."
-            textSize = 16f
-            minLines = 3
-            maxLines = 5
-            gravity = Gravity.TOP or Gravity.START
-            setPadding(16, 16, 16, 16)
+        val chatCard = makeCard()
+        addCardHeading(chatCard, "Percakapan", "Tanya apa saja. Jarvis akan menggunakan AI cloud.")
+        cloudAiStatus = addOutput(chatCard,
+            if (cloudAiEngine.hasAccessKey) "Terhubung ke konfigurasi cloud. Siap menerima pesan."
+            else "Access key Worker belum disimpan.")
+        val conversationScroll = ScrollView(this).apply {
+            isFillViewport = true
+            background = roundedBackground(Color.rgb(14, 22, 39), dp(14))
+            setPadding(dp(12), dp(8), dp(12), dp(8))
         }
-        content.addView(voiceTranscriptInput, matchWidth())
-        addButton(content, "Start voice input") { requestMicrophoneAndListen() }
-        addButton(content, "Stop voice input") { voiceEngine.stopListening() }
-        voiceOutputStatus = addOutput(content, "Preparing text-to-speech...")
-        addButton(content, "Read text aloud") {
-            voiceEngine.speak(voiceTranscriptInput.text.toString())
-        }
-        addButton(content, "Stop voice output") { voiceEngine.stopSpeaking() }
-        content.addView(TextView(this).apply {
-            text = "Voice transcription only fills this field. It does not execute commands."
-            textSize = 12f
-            setPadding(0, 8, 0, 8)
-        })
-
-        addSectionTitle(content, "CLOUD AI CHAT • CLOUDFLARE")
-        cloudAiStatus = addOutput(
-            content,
-            if (cloudAiEngine.hasAccessKey) {
-                "Access key tersimpan. Jarvis siap memakai Worker AI."
-            } else {
-                "Masukkan access key Worker untuk mengaktifkan chat cloud."
-            }
-        )
-        cloudKeyInput = EditText(this).apply {
-            hint = "Worker access key (JARVIS_ACCESS_KEY)"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setSingleLine(true)
+        cloudAiOutput = TextView(this).apply {
+            text = "Percakapan Jarvis akan muncul di sini."
             textSize = 15f
+            setTextColor(Color.rgb(225, 232, 244))
+            setPadding(dp(4), dp(8), dp(4), dp(8))
+            setTextIsSelectable(true)
         }
-        content.addView(cloudKeyInput, matchWidth())
-        addButton(content, "Save Worker access key") { saveCloudAccessKey() }
+        conversationScroll.addView(cloudAiOutput)
+        chatCard.addView(conversationScroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(300)
+        ).apply { bottomMargin = dp(12) })
         cloudAiInput = EditText(this).apply {
-            hint = "Tanya apa saja ke Jarvis..."
-            textSize = 16f
+            hint = "Tulis pesan ke Jarvis..."
+            textSize = 15f
             minLines = 2
             maxLines = 5
             gravity = Gravity.TOP or Gravity.START
-            setPadding(16, 16, 16, 16)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.rgb(126, 142, 166))
+            background = roundedBackground(Color.rgb(14, 22, 39), dp(12))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
         }
-        content.addView(cloudAiInput, matchWidth())
-        addButton(content, "Send message to Jarvis") {
+        chatCard.addView(cloudAiInput, sectionParams())
+        addButton(chatCard, "Kirim pesan") {
             sendToCloudAi(cloudAiInput.text.toString())
+            cloudAiInput.setText("")
         }
-        addButton(content, "Send voice transcript to Jarvis") {
-            sendToCloudAi(voiceTranscriptInput.text.toString())
-        }
-        cloudAiOutput = addOutput(content, "Percakapan AI akan muncul di sini.")
-        addButton(content, "Read Jarvis response aloud") {
+        addButton(chatCard, "Bacakan jawaban Jarvis") {
             if (latestCloudReply.isNotBlank()) voiceEngine.speak(latestCloudReply)
         }
-        content.addView(TextView(this).apply {
-            text = "Pesan dikirim ke Cloudflare Worker melalui HTTPS. Koneksi internet diperlukan. Access key disimpan terenkripsi menggunakan Android Keystore."
-            textSize = 12f
-            setPadding(0, 8, 0, 8)
-        })
+        content.addView(chatCard, sectionParams())
 
-        addSectionTitle(content, "ANDROID APP CONTROL")
-        appSearchInput = EditText(this).apply {
-            hint = "Search installed apps..."
-            setSingleLine(true)
-            textSize = 16f
+        val voiceCard = makeCard()
+        addCardHeading(voiceCard, "Kontrol suara", "Input suara dan pembaca jawaban.")
+        voiceInputStatus = addOutput(voiceCard, "Input suara belum dimulai.")
+        voiceTranscriptInput = EditText(this).apply {
+            hint = "Hasil transkripsi akan muncul di sini..."
+            textSize = 14f
+            minLines = 2
+            maxLines = 4
+            gravity = Gravity.TOP or Gravity.START
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.rgb(126, 142, 166))
+            background = roundedBackground(Color.rgb(14, 22, 39), dp(12))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
         }
-        content.addView(appSearchInput, matchWidth())
-        addButton(content, "Search apps") { renderAppResults(appSearchInput.text.toString()) }
-        addButton(content, "Refresh app list") { loadLaunchableApps() }
-        appStatus = addOutput(content, "Loading launchable apps...")
-        appResults = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        content.addView(appResults, matchWidth())
+        voiceCard.addView(voiceTranscriptInput, sectionParams())
+        addButton(voiceCard, "Mulai mendengarkan") { requestMicrophoneAndListen() }
+        addButton(voiceCard, "Kirim transkripsi ke Jarvis") {
+            sendToCloudAi(voiceTranscriptInput.text.toString())
+        }
+        voiceOutputStatus = addOutput(voiceCard, "Menyiapkan output suara...")
+        addButton(voiceCard, "Hentikan suara") { voiceEngine.stopSpeaking() }
+        content.addView(voiceCard, sectionParams())
 
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            addView(content)
+        addCollapsibleSection(content, "Pengaturan AI cloud", false) {
+            addOutput(this, "Access key Worker disimpan terenkripsi di perangkat.")
+            cloudKeyInput = EditText(this@MainActivity).apply {
+                hint = "Worker access key"
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                setSingleLine(true)
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.rgb(126, 142, 166))
+                background = roundedBackground(Color.rgb(14, 22, 39), dp(12))
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+            }
+            addView(cloudKeyInput, sectionParams())
+            addButton(this, "Simpan access key") { saveCloudAccessKey() }
         }
+
+        addCollapsibleSection(content, "Diagnostik perangkat", false) {
+            addSectionTitle(this, "SHIZUKU")
+            shizukuStatus = addOutput(this, "Memeriksa koneksi Shizuku...")
+            addButton(this, "Refresh status Shizuku") { refreshShizukuStatus() }
+            addButton(this, "Minta izin Shizuku") { requestShizukuPermission() }
+            addSectionTitle(this, "SYSTEM CHECK")
+            addButton(this, "Jalankan pemeriksaan read-only") { runReadOnlySystemCheck() }
+            diagnosticOutput = addOutput(this, "Pemeriksaan belum dijalankan.")
+            addSectionTitle(this, "DEVICE OVERVIEW")
+            addButton(this, "Tampilkan informasi perangkat") { runDeviceOverview() }
+            deviceOverviewOutput = addOutput(this, "Informasi perangkat belum dimuat.")
+        }
+
+        addCollapsibleSection(content, "Kelola aplikasi", false) {
+            appSearchInput = EditText(this@MainActivity).apply {
+                hint = "Cari aplikasi..."
+                setSingleLine(true)
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.rgb(126, 142, 166))
+                background = roundedBackground(Color.rgb(14, 22, 39), dp(12))
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+            }
+            addView(appSearchInput, sectionParams())
+            addButton(this, "Cari aplikasi") { renderAppResults(appSearchInput.text.toString()) }
+            addButton(this, "Refresh daftar aplikasi") { loadLaunchableApps() }
+            appStatus = addOutput(this, "Memuat aplikasi...")
+            appResults = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            addView(appResults, sectionParams())
+        }
+
+        scroll.addView(content)
         setContentView(scroll)
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun roundedBackground(color: Int, radius: Int): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = radius.toFloat()
+        }
+
+    private fun makeCard(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = roundedBackground(Color.rgb(21, 30, 48), dp(18))
+        setPadding(dp(16), dp(16), dp(16), dp(16))
+    }
+
+    private fun sectionParams() = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT
+    ).apply { bottomMargin = dp(10) }
+
+    private fun addCardHeading(parent: LinearLayout, title: String, subtitle: String) {
+        parent.addView(TextView(this).apply {
+            text = title
+            textSize = 19f
+            setTextColor(Color.WHITE)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }, sectionParams())
+        parent.addView(TextView(this).apply {
+            text = subtitle
+            textSize = 12f
+            setTextColor(Color.rgb(151, 168, 195))
+            setPadding(0, 0, 0, dp(10))
+        }, sectionParams())
+    }
+
+    private fun addCollapsibleSection(
+        parent: LinearLayout,
+        title: String,
+        initiallyExpanded: Boolean,
+        contentBuilder: LinearLayout.() -> Unit
+    ) {
+        val card = makeCard()
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (initiallyExpanded) View.VISIBLE else View.GONE
+        }
+        val toggle = TextView(this).apply {
+            text = (if (initiallyExpanded) "⌄  " else "›  ") + title
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(0, dp(4), 0, dp(4))
+            setOnClickListener {
+                val expanded = body.visibility != View.VISIBLE
+                body.visibility = if (expanded) View.VISIBLE else View.GONE
+                text = (if (expanded) "⌄  " else "›  ") + title
+            }
+        }
+        card.addView(toggle)
+        contentBuilder(body)
+        card.addView(body)
+        parent.addView(card, sectionParams())
     }
 
     private fun initializeVoiceEngine() {
