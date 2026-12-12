@@ -7,9 +7,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.Color
-import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -17,15 +14,11 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
-import android.view.Gravity
-import android.view.WindowManager
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.KeywordSpotter
 import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
+import com.k2fsa.sherpa.onnx.OnlineStream
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -46,23 +39,24 @@ class JarvisWakeWordService : Service() {
     private val keepListening = AtomicBoolean(false)
     private var audioRecord: AudioRecord? = null
     private var spotter: KeywordSpotter? = null
-    private var stream: com.k2fsa.sherpa.onnx.OnlineStream? = null
+    private var stream: OnlineStream? = null
     private var worker: Thread? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private var windowManager: WindowManager? = null
-    private var overlayView: LinearLayout? = null
-    private var overlayHint: TextView? = null
     private var lastTriggerAt = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_START -> Unit
+            else -> if (isRunning) return START_STICKY
         }
-        if (isRunning) return START_STICKY
 
+        if (isRunning) return START_STICKY
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             stopSelf()
             return START_NOT_STICKY
@@ -76,7 +70,7 @@ class JarvisWakeWordService : Service() {
         try {
             startKeywordSpotter()
         } catch (error: Exception) {
-            updateNotification("Wake word gagal dimulai: " + (error.message ?: error.javaClass.simpleName))
+            updateNotification("Wake word gagal dimulai: ${error.message ?: error.javaClass.simpleName}")
             stopSelf()
         }
         return START_STICKY
@@ -89,8 +83,8 @@ class JarvisWakeWordService : Service() {
         )
         val notification = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Hey Jarvis aktif")
-            .setContentText("Mikrofon aktif • wake word diproses lokal di perangkat")
+            .setContentTitle("Hey Jarvis standby")
+            .setContentText("Mikrofon aktif • pendeteksian lokal • ucapkan Hey Jarvis")
             .setOngoing(true)
             .addAction(android.R.drawable.ic_media_pause, "Matikan", stopPending)
             .build()
@@ -104,8 +98,7 @@ class JarvisWakeWordService : Service() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, "Hey Jarvis wake word", NotificationManager.IMPORTANCE_LOW)
             )
         }
@@ -188,13 +181,14 @@ class JarvisWakeWordService : Service() {
                         val normalized = detected.uppercase()
                         if (normalized.contains("JARVIS") || normalized.contains("HEY")) {
                             onWakeWordDetected()
+                            return
                         }
                     }
                 }
             }
         } catch (error: Exception) {
             if (keepListening.get()) {
-                handler.post { updateNotification("Wake word berhenti: " + (error.message ?: "kesalahan audio")) }
+                handler.post { updateNotification("Wake word berhenti: ${error.message ?: "kesalahan audio"}") }
             }
         }
     }
@@ -203,99 +197,18 @@ class JarvisWakeWordService : Service() {
         val now = SystemClock.elapsedRealtime()
         if (now - lastTriggerAt < 8000L) return
         lastTriggerAt = now
-        handler.post {
-            showAssistantOverlay()
-            if (!JarvisScreenCaptureService.isRunning) {
-                handler.postDelayed({ openCaptureConsent() }, 450L)
-            } else {
-                overlayHint?.text = "Screen capture sedang aktif. Ucapkan perintah ke Jarvis."
-            }
-        }
-    }
-
-    private fun showAssistantOverlay() {
-        if (overlayView != null) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !android.provider.Settings.canDrawOverlays(this)) {
-            updateNotification("Hey Jarvis terdeteksi. Izin tampilan mengambang belum aktif.")
-            return
-        }
-
-        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(14))
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(17, 26, 45))
-                cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), Color.rgb(73, 111, 170))
-            }
-        }
-        root.addView(TextView(this).apply {
-            text = "HEY JARVIS"
-            textSize = 19f
-            setTextColor(Color.WHITE)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-        })
-        overlayHint = TextView(this).apply {
-            text = "Jarvis aktif. Menyiapkan izin untuk melihat layar..."
-            textSize = 13f
-            setTextColor(Color.rgb(196, 210, 232))
-            setPadding(0, dp(5), 0, dp(10))
-        }
-        root.addView(overlayHint)
-        val captureButton = Button(this).apply {
-            text = "Minta izin lihat layar"
-            isAllCaps = false
-            setOnClickListener { openCaptureConsent() }
-        }
-        root.addView(captureButton)
-        val closeButton = Button(this).apply {
-            text = "Tutup panel"
-            isAllCaps = false
-            setOnClickListener { removeAssistantOverlay() }
-        }
-        root.addView(closeButton)
-
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(42)
-            width = (resources.displayMetrics.widthPixels - dp(28)).coerceAtLeast(dp(260))
-        }
-
+        keepListening.set(false)
         try {
-            windowManager?.addView(root, params)
-            overlayView = root
-        } catch (error: Exception) {
-            updateNotification("Tidak bisa menampilkan panel assistant: " + (error.message ?: "izin overlay"))
-        }
-    }
-
-    private fun openCaptureConsent() {
-        try {
-            val intent = Intent(this, MainActivity::class.java).apply {
-                action = MainActivity.ACTION_REQUEST_SCREEN_CAPTURE
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            }
-            startActivity(intent)
-        } catch (error: Exception) {
-            overlayHint?.text = "Tekan Minta izin lihat layar untuk membuka dialog Android."
-        }
-    }
-
-    private fun removeAssistantOverlay() {
-        val view = overlayView ?: return
-        try {
-            windowManager?.removeView(view)
+            audioRecord?.stop()
         } catch (_: Exception) {
         }
-        overlayView = null
-        overlayHint = null
+        handler.post {
+            updateNotification("Hey Jarvis terdeteksi. Membuka sesi assistant...")
+            sendBroadcast(
+                Intent(JarvisVoiceInteractionService.ACTION_WAKE_WORD_DETECTED).setPackage(packageName)
+            )
+            stopSelf()
+        }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -327,7 +240,6 @@ class JarvisWakeWordService : Service() {
         } catch (_: Exception) {
         }
         wakeLock = null
-        removeAssistantOverlay()
         super.onDestroy()
     }
 }

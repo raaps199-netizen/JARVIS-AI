@@ -3,6 +3,7 @@ package com.daffa.jarvis
 import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.role.RoleManager
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
@@ -55,6 +56,7 @@ class MainActivity : Activity() {
     private val microphoneRequestCode = 1002
     private val wakeWordPermissionRequestCode = 1003
     private val screenCaptureRequestCode = 1004
+    private val assistantRoleRequestCode = 1005
     private lateinit var wakeWordStatus: TextView
     private lateinit var wakeWordButton: Button
     private var screenCaptureStatus: TextView? = null
@@ -206,10 +208,10 @@ class MainActivity : Activity() {
         content.addView(screenCard, sectionParams())
 
         val voiceCard = makeCard()
-        addCardHeading(voiceCard, "Hey Jarvis", "Wake word diproses offline. Mikrofon aktif hanya selama layanan ini berjalan.")
-        wakeWordStatus = addOutput(voiceCard, "Wake word belum aktif.")
-        wakeWordButton = addButton(voiceCard, "Aktifkan Hey Jarvis") { toggleHeyJarvis() }
-        addOutput(voiceCard, "Layanan wake word menampilkan notifikasi permanen dan dapat dihentikan kapan saja.")
+        addCardHeading(voiceCard, "Hey Jarvis", "Pilih Jarvis sebagai Default Assistant sekali. Android akan menjaga layanan standby.")
+        wakeWordStatus = addOutput(voiceCard, "Periksa status Default Assistant.")
+        wakeWordButton = addButton(voiceCard, "Jadikan Default Assistant") { toggleHeyJarvis() }
+        addOutput(voiceCard, "Wake word diproses lokal. Notifikasi foreground dan indikator mikrofon Android tetap terlihat saat standby.")
         addCardHeading(voiceCard, "Kontrol suara", "Input suara dan pembaca jawaban.")
         voiceInputStatus = addOutput(voiceCard, "Input suara belum dimulai.")
         voiceTranscriptInput = EditText(this).apply {
@@ -414,21 +416,21 @@ class MainActivity : Activity() {
             val notificationsGranted = Build.VERSION.SDK_INT < 33 ||
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
             if (microphoneGranted && notificationsGranted) {
-                toggleHeyJarvis()
+                requestAssistantRole()
             } else {
-                wakeWordStatus.text = "Izin mikrofon dan notifikasi diperlukan untuk wake word."
+                wakeWordStatus.text = "Izin mikrofon dan notifikasi diperlukan untuk standby Hey Jarvis."
+            }
+        } else if (requestCode == assistantRoleRequestCode) {
+            updateWakeWordUi()
+            if (isAssistantRoleHeld()) {
+                wakeWordStatus.text = "Jarvis menjadi Default Assistant. Menyiapkan Hey Jarvis otomatis..."
+            } else {
+                wakeWordStatus.text = "Jarvis belum dipilih sebagai Default Assistant."
             }
         }
     }
 
     private fun toggleHeyJarvis() {
-        if (JarvisWakeWordService.isRunning) {
-            startService(Intent(this, JarvisWakeWordService::class.java).setAction(JarvisWakeWordService.ACTION_STOP))
-            wakeWordStatus.text = "Mematikan Hey Jarvis..."
-            updateWakeWordUi()
-            return
-        }
-
         val missingPermissions = mutableListOf<String>()
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             missingPermissions.add(Manifest.permission.RECORD_AUDIO)
@@ -442,36 +444,51 @@ class MainActivity : Activity() {
             requestPermissions(missingPermissions.toTypedArray(), wakeWordPermissionRequestCode)
             return
         }
+        requestAssistantRole()
+    }
 
-        if (!android.provider.Settings.canDrawOverlays(this)) {
-            wakeWordStatus.text = "Izinkan tampilan mengambang Jarvis, lalu tekan Aktifkan lagi."
-            val settingsIntent = Intent(
-                android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                android.net.Uri.parse("package:" + packageName)
-            )
-            startActivity(settingsIntent)
+    private fun isAssistantRoleHeld(): Boolean {
+        if (Build.VERSION.SDK_INT < 29) return false
+        val roleManager = getSystemService(RoleManager::class.java) ?: return false
+        return roleManager.isRoleAvailable(RoleManager.ROLE_ASSISTANT) &&
+            roleManager.isRoleHeld(RoleManager.ROLE_ASSISTANT)
+    }
+
+    private fun requestAssistantRole() {
+        if (Build.VERSION.SDK_INT < 29) {
+            wakeWordStatus.text = "Android pada perangkat ini belum menyediakan pemilihan Default Assistant melalui RoleManager."
             return
         }
-
-        val serviceIntent = Intent(this, JarvisWakeWordService::class.java)
-            .setAction(JarvisWakeWordService.ACTION_START)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(serviceIntent)
-        } else {
-            startService(serviceIntent)
+        val roleManager = getSystemService(RoleManager::class.java)
+        if (roleManager == null || !roleManager.isRoleAvailable(RoleManager.ROLE_ASSISTANT)) {
+            wakeWordStatus.text = "XOS tidak menyediakan role Default Assistant untuk aplikasi pihak ketiga."
+            return
         }
-        wakeWordStatus.text = "Menyiapkan deteksi Hey Jarvis..."
-        wakeWordButton.text = "Matikan Hey Jarvis"
+        if (roleManager.isRoleHeld(RoleManager.ROLE_ASSISTANT)) {
+            updateWakeWordUi()
+            wakeWordStatus.text = "Jarvis sudah menjadi Default Assistant. Wake word berjalan otomatis dari layanan sistem."
+            return
+        }
+        try {
+            startActivityForResult(
+                roleManager.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT),
+                assistantRoleRequestCode
+            )
+        } catch (error: Exception) {
+            wakeWordStatus.text = "Tidak dapat membuka pemilihan assistant: ${error.message ?: error.javaClass.simpleName}"
+        }
     }
 
     private fun updateWakeWordUi() {
         if (!::wakeWordButton.isInitialized || !::wakeWordStatus.isInitialized) return
-        val active = JarvisWakeWordService.isRunning
-        wakeWordButton.text = if (active) "Matikan Hey Jarvis" else "Aktifkan Hey Jarvis"
-        wakeWordStatus.text = if (active) {
-            "Hey Jarvis aktif. Audio wake word diproses lokal di perangkat."
-        } else {
-            "Wake word belum aktif."
+        val micGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val roleHeld = isAssistantRoleHeld()
+        wakeWordButton.text = if (roleHeld) "Default Assistant: AKTIF" else "Jadikan Default Assistant"
+        wakeWordButton.isEnabled = !roleHeld
+        wakeWordStatus.text = when {
+            !micGranted -> "Izin mikrofon belum diberikan."
+            roleHeld -> "Jarvis terpilih sebagai Default Assistant. Android menjaga layanan standby; ucapkan Hey Jarvis."
+            else -> "Belum menjadi Default Assistant. Pilih Jarvis satu kali untuk mengaktifkan standby otomatis."
         }
     }
 
