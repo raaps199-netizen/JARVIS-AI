@@ -71,7 +71,19 @@ jobs:
           cp "$MODEL/decoder-epoch-13-avg-2-chunk-16-left-64.onnx" app/src/main/assets/jarvis-kws/
           cp "$MODEL/joiner-epoch-13-avg-2-chunk-16-left-64.int8.onnx" app/src/main/assets/jarvis-kws/
           cp "$MODEL/tokens.txt" app/src/main/assets/jarvis-kws/
-          echo 'HH EY1 JH AA1 R V IH0 S @HEY_JARVIS' > app/src/main/assets/jarvis-kws/keywords.txt
+          test -s "$MODEL/en.phone"
+          python3 -m pip install --no-cache-dir sherpa-onnx
+          command -v sherpa-onnx-cli
+          printf 'HEY JARVIS @HEY_JARVIS\n' > /tmp/jarvis-kws/keywords_raw.txt
+          sherpa-onnx-cli text2token \
+            --tokens "$MODEL/tokens.txt" \
+            --tokens-type phone+ppinyin \
+            --lexicon "$MODEL/en.phone" \
+            /tmp/jarvis-kws/keywords_raw.txt \
+            app/src/main/assets/jarvis-kws/keywords.txt
+          test -s app/src/main/assets/jarvis-kws/keywords.txt
+          echo "Generated keyword file:"
+          cat app/src/main/assets/jarvis-kws/keywords.txt
           du -h app/src/main/assets/jarvis-kws/* app/libs/sherpa-onnx-2.0.4.aar
 
       - name: Build debug APK
