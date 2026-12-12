@@ -58,6 +58,24 @@ object LocalCommandEngine {
             )
         }
 
+        if (normalized in listOf("baca layar", "lihat layar", "apa di layar", "baca tampilan")) {
+            return LocalCommandResult("Membaca teks layar.", actionType = "screen_read")
+        }
+        if (normalized in listOf("scroll bawah", "gulir bawah", "geser bawah")) {
+            return LocalCommandResult("Menggulir layar ke bawah.", actionType = "screen_scroll_down")
+        }
+        if (normalized in listOf("scroll atas", "gulir atas", "geser atas")) {
+            return LocalCommandResult("Menggulir layar ke atas.", actionType = "screen_scroll_up")
+        }
+        if (normalized in listOf("kembali", "tekan kembali")) {
+            return LocalCommandResult("Kembali.", actionType = "screen_back")
+        }
+        if (normalized.startsWith("ketuk ")) {
+            val target = normalized.removePrefix("ketuk ").trim()
+            return if (target.isBlank()) LocalCommandResult("Sebutkan teks elemen yang ingin diketuk.")
+            else LocalCommandResult("Mengetuk $target.", actionType = "screen_click", actionQuery = target)
+        }
+
         if (deviceKeywords.any { normalized.contains(it) }) {
             return LocalCommandResult(
                 "Sedang membaca informasi perangkat secara lokal.",
