@@ -74,7 +74,7 @@ jobs:
           test -s "$MODEL/en.phone"
           apt-get update
           apt-get install -y --no-install-recommends python3-pip
-          python3 -m pip install --break-system-packages --no-cache-dir sherpa-onnx
+          python3 -m pip install --break-system-packages --no-cache-dir sherpa-onnx click
           command -v sherpa-onnx-cli
           printf 'HEY JARVIS @HEY_JARVIS\n' > /tmp/jarvis-kws/keywords_raw.txt
           sherpa-onnx-cli text2token \
