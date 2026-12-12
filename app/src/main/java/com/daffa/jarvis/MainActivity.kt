@@ -299,8 +299,17 @@ class MainActivity : Activity() {
                         aiHistory.add(message to reply)
                         while (aiHistory.size > 6) aiHistory.removeAt(0)
                         latestCloudReply = reply
-                        cloudAiStatus.text = "Cloudflare Workers AI berhasil menjawab."
-                        cloudAiOutput.text = renderAiHistory()
+                        cloudAiStatus.text = "Cloudflare Workers AI berhasil menjawab (${reply.length} karakter)."
+                        val visibleHistory = aiHistory.takeLast(6).joinToString("\n\n") { (user, assistant) ->
+                            "Kamu: $user\n\nJarvis: $assistant"
+                        }
+                        cloudAiOutput.text = if (visibleHistory.isBlank()) {
+                            "Kamu: $message\n\nJarvis: $reply"
+                        } else {
+                            "$visibleHistory\n\nKamu: $message\n\nJarvis: $reply"
+                        }
+                        cloudAiOutput.visibility = View.VISIBLE
+                        cloudAiOutput.invalidate()
                     } else {
                         cloudAiStatus.text = "AI cloud belum bisa menjawab: ${error ?: "Respons kosong"}"
                         cloudAiOutput.text = renderAiHistory(message, "Gagal mendapatkan jawaban.")
