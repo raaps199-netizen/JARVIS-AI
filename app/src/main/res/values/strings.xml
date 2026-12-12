@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jarvis_accessibility_description">Jarvis dapat membaca teks layar dan melakukan perintah yang kamu minta seperti scroll, kembali, atau mengetuk elemen. Aktifkan secara manual melalui Pengaturan Android.</string>
+</resources>
