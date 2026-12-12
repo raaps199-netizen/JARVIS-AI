@@ -169,6 +169,26 @@ class MainActivity : Activity() {
         }
         content.addView(chatCard, sectionParams())
 
+        val screenCard = makeCard()
+        addCardHeading(screenCard, "Kontrol layar", "Baca teks layar dan jalankan perintah navigasi setelah izin diaktifkan.")
+        val screenStatus = addOutput(screenCard, "Aksesibilitas Jarvis belum diperiksa.")
+        addButton(screenCard, "Aktifkan kontrol layar") {
+            startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        addButton(screenCard, "Baca layar sekarang") {
+            screenStatus.text = JarvisAccessibilityService.readScreen()
+        }
+        addButton(screenCard, "Scroll ke bawah") {
+            screenStatus.text = if (JarvisAccessibilityService.scrollScreen(true)) "Layar digulir ke bawah." else "Aksesibilitas belum aktif atau layar tidak bisa digulir."
+        }
+        addButton(screenCard, "Scroll ke atas") {
+            screenStatus.text = if (JarvisAccessibilityService.scrollScreen(false)) "Layar digulir ke atas." else "Aksesibilitas belum aktif atau layar tidak bisa digulir."
+        }
+        addButton(screenCard, "Kembali") {
+            screenStatus.text = if (JarvisAccessibilityService.goBack()) "Kembali." else "Aksesibilitas belum aktif."
+        }
+        content.addView(screenCard, sectionParams())
+
         val voiceCard = makeCard()
         addCardHeading(voiceCard, "Kontrol suara", "Input suara dan pembaca jawaban.")
         voiceInputStatus = addOutput(voiceCard, "Input suara belum dimulai.")
@@ -507,6 +527,11 @@ class MainActivity : Activity() {
                 }
             }
             "device_overview" -> collectDeviceOverview()
+            "screen_read" -> JarvisAccessibilityService.readScreen()
+            "screen_scroll_down" -> if (JarvisAccessibilityService.scrollScreen(true)) "Layar digulir ke bawah." else "Aksesibilitas belum aktif atau layar tidak bisa digulir."
+            "screen_scroll_up" -> if (JarvisAccessibilityService.scrollScreen(false)) "Layar digulir ke atas." else "Aksesibilitas belum aktif atau layar tidak bisa digulir."
+            "screen_back" -> if (JarvisAccessibilityService.goBack()) "Kembali." else "Aksesibilitas belum aktif."
+            "screen_click" -> if (JarvisAccessibilityService.clickText(result.actionQuery)) "Elemen diketuk: ${result.actionQuery}." else "Elemen tidak ditemukan atau tidak bisa diketuk."
             else -> result.reply
         }
 
