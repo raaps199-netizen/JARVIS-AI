@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
+import android.media.projection.MediaProjectionManager
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -52,6 +53,11 @@ class MainActivity : Activity() {
     private var latestCloudReply = ""
     private val requestCode = 1001
     private val microphoneRequestCode = 1002
+    private val wakeWordPermissionRequestCode = 1003
+    private val screenCaptureRequestCode = 1004
+    private lateinit var wakeWordStatus: TextView
+    private lateinit var wakeWordButton: Button
+    private var screenCaptureStatus: TextView? = null
     private val backgroundExecutor = Executors.newSingleThreadExecutor()
     private var installedApps: List<LaunchableApp> = emptyList()
 
@@ -79,11 +85,19 @@ class MainActivity : Activity() {
         Shizuku.addBinderDeadListener(binderDeadListener)
         refreshShizukuStatus()
         loadLaunchableApps()
+        handleAssistantIntent(intent)
     }
 
     override fun onResume() {
         super.onResume()
         refreshShizukuStatus()
+        updateWakeWordUi()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAssistantIntent(intent)
     }
 
     private fun buildDashboard() {
@@ -172,6 +186,8 @@ class MainActivity : Activity() {
         val screenCard = makeCard()
         addCardHeading(screenCard, "Kontrol layar", "Baca teks layar dan jalankan perintah navigasi setelah izin diaktifkan.")
         val screenStatus = addOutput(screenCard, "Aksesibilitas Jarvis belum diperiksa.")
+        screenCaptureStatus = addOutput(screenCard, "Screen capture belum aktif.")
+        addButton(screenCard, "Minta izin lihat layar") { requestScreenCapturePermission() }
         addButton(screenCard, "Aktifkan kontrol layar") {
             startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
@@ -190,6 +206,10 @@ class MainActivity : Activity() {
         content.addView(screenCard, sectionParams())
 
         val voiceCard = makeCard()
+        addCardHeading(voiceCard, "Hey Jarvis", "Wake word diproses offline. Mikrofon aktif hanya selama layanan ini berjalan.")
+        wakeWordStatus = addOutput(voiceCard, "Wake word belum aktif.")
+        wakeWordButton = addButton(voiceCard, "Aktifkan Hey Jarvis") { toggleHeyJarvis() }
+        addOutput(voiceCard, "Layanan wake word menampilkan notifikasi permanen dan dapat dihentikan kapan saja.")
         addCardHeading(voiceCard, "Kontrol suara", "Input suara dan pembaca jawaban.")
         voiceInputStatus = addOutput(voiceCard, "Input suara belum dimulai.")
         voiceTranscriptInput = EditText(this).apply {
@@ -389,9 +409,105 @@ class MainActivity : Activity() {
             } else {
                 voiceInputStatus.text = "Izin mikrofon ditolak. Input suara tidak dapat digunakan."
             }
+        } else if (requestCode == wakeWordPermissionRequestCode) {
+            val microphoneGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            val notificationsGranted = Build.VERSION.SDK_INT < 33 ||
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            if (microphoneGranted && notificationsGranted) {
+                toggleHeyJarvis()
+            } else {
+                wakeWordStatus.text = "Izin mikrofon dan notifikasi diperlukan untuk wake word."
+            }
         }
     }
 
+    private fun toggleHeyJarvis() {
+        if (JarvisWakeWordService.isRunning) {
+            startService(Intent(this, JarvisWakeWordService::class.java).setAction(JarvisWakeWordService.ACTION_STOP))
+            wakeWordStatus.text = "Mematikan Hey Jarvis..."
+            updateWakeWordUi()
+            return
+        }
+
+        val missingPermissions = mutableListOf<String>()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            missingPermissions.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            missingPermissions.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (missingPermissions.isNotEmpty()) {
+            requestPermissions(missingPermissions.toTypedArray(), wakeWordPermissionRequestCode)
+            return
+        }
+
+        if (!android.provider.Settings.canDrawOverlays(this)) {
+            wakeWordStatus.text = "Izinkan tampilan mengambang Jarvis, lalu tekan Aktifkan lagi."
+            val settingsIntent = Intent(
+                android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                android.net.Uri.parse("package:" + packageName)
+            )
+            startActivity(settingsIntent)
+            return
+        }
+
+        val serviceIntent = Intent(this, JarvisWakeWordService::class.java)
+            .setAction(JarvisWakeWordService.ACTION_START)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(serviceIntent)
+        } else {
+            startService(serviceIntent)
+        }
+        wakeWordStatus.text = "Menyiapkan deteksi Hey Jarvis..."
+        wakeWordButton.text = "Matikan Hey Jarvis"
+    }
+
+    private fun updateWakeWordUi() {
+        if (!::wakeWordButton.isInitialized || !::wakeWordStatus.isInitialized) return
+        val active = JarvisWakeWordService.isRunning
+        wakeWordButton.text = if (active) "Matikan Hey Jarvis" else "Aktifkan Hey Jarvis"
+        wakeWordStatus.text = if (active) {
+            "Hey Jarvis aktif. Audio wake word diproses lokal di perangkat."
+        } else {
+            "Wake word belum aktif."
+        }
+    }
+
+    private fun handleAssistantIntent(incoming: Intent?) {
+        if (incoming?.action == ACTION_REQUEST_SCREEN_CAPTURE) {
+            incoming.action = null
+            window.decorView.post { requestScreenCapturePermission() }
+        }
+    }
+
+    private fun requestScreenCapturePermission() {
+        val manager = getSystemService(MediaProjectionManager::class.java)
+        startActivityForResult(manager.createScreenCaptureIntent(), screenCaptureRequestCode)
+    }
+
+    @Deprecated("Deprecated by Android; result API is retained for compatibility with the existing app")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != screenCaptureRequestCode) return
+
+        if (resultCode == RESULT_OK && data != null) {
+            val captureIntent = Intent(this, JarvisScreenCaptureService::class.java).apply {
+                action = JarvisScreenCaptureService.ACTION_START
+                putExtra(JarvisScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
+                putExtra(JarvisScreenCaptureService.EXTRA_RESULT_DATA, data)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(captureIntent)
+            } else {
+                startService(captureIntent)
+            }
+            screenCaptureStatus?.text = "Izin diterima. Sesi screen capture sedang dimulai."
+        } else {
+            screenCaptureStatus?.text = "Screen capture dibatalkan. Tidak ada layar yang diambil."
+        }
+    }
 
     private fun saveCloudAccessKey() {
         val key = cloudKeyInput.text.toString().trim()
@@ -826,5 +942,9 @@ class MainActivity : Activity() {
         if (::fishAudioEngine.isInitialized) fishAudioEngine.release()
         backgroundExecutor.shutdown()
         super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_REQUEST_SCREEN_CAPTURE = "com.daffa.jarvis.REQUEST_SCREEN_CAPTURE"
     }
 }

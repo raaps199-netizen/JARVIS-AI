@@ -57,6 +57,25 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Prepare Sherpa-ONNX runtime and Hey Jarvis model
+        run: |
+          set -euo pipefail
+          mkdir -p app/libs app/src/main/assets/jarvis-kws
+          curl -fsSL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar -o app/libs/sherpa-onnx-2.0.4.aar
+          curl -fsSL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-jvm-2.0.4.jar -o app/libs/sherpa-onnx-jvm-2.0.4.jar
+          echo "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc  app/libs/sherpa-onnx-2.0.4.aar" | sha256sum -c -
+          echo "fcafcfc2f038d3b6837f6169fb1a1ff58fa67d75dc1461b0045a9f40669df899  app/libs/sherpa-onnx-jvm-2.0.4.jar" | sha256sum -c -
+          curl -fsSL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2 -o /tmp/jarvis-kws.tar.bz2
+          mkdir -p /tmp/jarvis-kws
+          tar -xjf /tmp/jarvis-kws.tar.bz2 -C /tmp/jarvis-kws
+          MODEL=/tmp/jarvis-kws/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20
+          cp "$MODEL/encoder-epoch-13-avg-2-chunk-16-left-64.int8.onnx" app/src/main/assets/jarvis-kws/
+          cp "$MODEL/decoder-epoch-13-avg-2-chunk-16-left-64.onnx" app/src/main/assets/jarvis-kws/
+          cp "$MODEL/joiner-epoch-13-avg-2-chunk-16-left-64.int8.onnx" app/src/main/assets/jarvis-kws/
+          cp "$MODEL/tokens.txt" app/src/main/assets/jarvis-kws/
+          printf '%s\\n' 'HH EY1 JH AA1 R V IH0 S #0.35 @HEY_JARVIS' > app/src/main/assets/jarvis-kws/keywords.txt
+          du -h app/src/main/assets/jarvis-kws/* app/libs/*
+
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
 
