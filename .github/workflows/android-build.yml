@@ -73,7 +73,7 @@ jobs:
           cp "$MODEL/decoder-epoch-13-avg-2-chunk-16-left-64.onnx" app/src/main/assets/jarvis-kws/
           cp "$MODEL/joiner-epoch-13-avg-2-chunk-16-left-64.int8.onnx" app/src/main/assets/jarvis-kws/
           cp "$MODEL/tokens.txt" app/src/main/assets/jarvis-kws/
-          printf '%s\\n' 'HH EY1 JH AA1 R V IH0 S #0.35 @HEY_JARVIS' > app/src/main/assets/jarvis-kws/keywords.txt
+          echo 'HH EY1 JH AA1 R V IH0 S #0.35 @HEY_JARVIS' > app/src/main/assets/jarvis-kws/keywords.txt
           du -h app/src/main/assets/jarvis-kws/* app/libs/*
 
       - name: Build debug APK
