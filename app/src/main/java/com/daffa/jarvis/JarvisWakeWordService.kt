@@ -22,7 +22,10 @@ import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineStream
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.ln
+import kotlin.math.sqrt
 
 class JarvisWakeWordService : Service() {
     companion object {
@@ -42,6 +45,7 @@ class JarvisWakeWordService : Service() {
     private val keepListening = AtomicBoolean(false)
     private val totalSamplesRead = AtomicLong(0L)
     private val totalDecodeCalls = AtomicLong(0L)
+    private val maxMicLevelDbfs = AtomicInteger(-96)
     private var diagnosticsRunnable: Runnable? = null
     private var audioRecord: AudioRecord? = null
     private var spotter: KeywordSpotter? = null
@@ -127,13 +131,12 @@ class JarvisWakeWordService : Service() {
             featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
             modelConfig = OnlineModelConfig(
                 transducer = OnlineTransducerModelConfig(
-                    encoder = modelDir + "encoder-epoch-13-avg-2-chunk-16-left-64.int8.onnx",
-                    decoder = modelDir + "decoder-epoch-13-avg-2-chunk-16-left-64.onnx",
-                    joiner = modelDir + "joiner-epoch-13-avg-2-chunk-16-left-64.int8.onnx"
+                    encoder = modelDir + "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+                    decoder = modelDir + "decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+                    joiner = modelDir + "joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx"
                 ),
                 tokens = modelDir + "tokens.txt",
-                modelType = "zipformer2",
-                modelingUnit = "phone+ppinyin"
+                modelType = ""
             ),
             keywordsFile = modelDir + "keywords.txt",
             keywordsScore = 1.5f,
@@ -182,7 +185,8 @@ class JarvisWakeWordService : Service() {
                 if (!keepListening.get()) return
                 val audioSeconds = totalSamplesRead.get() / SAMPLE_RATE
                 val decodeCalls = totalDecodeCalls.get()
-                updateNotification("Audio ${audioSeconds}s • decode ${decodeCalls}x • ucapkan Hey Jarvis")
+                val micDbfs = maxMicLevelDbfs.getAndSet(-96)
+                updateNotification("Audio ${audioSeconds}s • mic ${micDbfs}dB • decode ${decodeCalls}x")
                 handler.postDelayed(this, 10_000L)
             }
         }
@@ -197,6 +201,15 @@ class JarvisWakeWordService : Service() {
                 if (count < 0) throw IllegalStateException("AudioRecord.read gagal: $count")
                 if (count == 0) continue
                 totalSamplesRead.addAndGet(count.toLong())
+                var sumSquares = 0.0
+                for (index in 0 until count) {
+                    val value = buffer[index] / 32768.0
+                    sumSquares += value * value
+                }
+                val rms = sqrt(sumSquares / count)
+                val micDbfs = if (rms <= 0.00001) -96 else
+                    (20.0 * ln(rms) / ln(10.0)).toInt().coerceIn(-96, 0)
+                maxMicLevelDbfs.updateAndGet { previous -> maxOf(previous, micDbfs) }
                 val samples = FloatArray(count) { index -> buffer[index] / 32768.0f }
                 val localStream = stream ?: break
                 val localSpotter = spotter ?: break
