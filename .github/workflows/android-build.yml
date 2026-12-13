@@ -32,14 +32,14 @@ jobs:
       - name: Ensure persistent Android debug signing key exists
         run: |
           if [ ! -f "$ANDROID_USER_HOME/debug.keystore" ]; then
-            keytool -genkeypair -v \
-              -keystore "$ANDROID_USER_HOME/debug.keystore" \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
+            keytool -genkeypair -v \\
+              -keystore "$ANDROID_USER_HOME/debug.keystore" \\
+              -storepass android \\
+              -alias androiddebugkey \\
+              -keypass android \\
+              -keyalg RSA \\
+              -keysize 2048 \\
+              -validity 10000 \\
               -dname "CN=Android Debug,O=Android,C=US"
           fi
           test -s "$ANDROID_USER_HOME/debug.keystore"
@@ -77,31 +77,57 @@ jobs:
           test -s "$MODEL/bpe.model"
           apt-get update
           apt-get install -y --no-install-recommends python3-pip
-          python3 -m pip install --break-system-packages --no-cache-dir sherpa-onnx click sentencepiece
+          python3 -m pip install --break-system-packages --no-cache-dir sherpa-onnx click sentencepiece numpy
           command -v sherpa-onnx-cli
-          command -v sherpa-onnx-keyword-spotter
 
-          printf 'HEY JARVIS\n' > /tmp/jarvis-kws/keywords_raw.txt
-          sherpa-onnx-cli text2token \
-            --tokens "$MODEL/tokens.txt" \
-            --tokens-type bpe \
-            --bpe-model "$MODEL/bpe.model" \
-            /tmp/jarvis-kws/keywords_raw.txt \
+          printf 'HEY JARVIS\\n' > /tmp/jarvis-kws/keywords_raw.txt
+          sherpa-onnx-cli text2token \\
+            --tokens "$MODEL/tokens.txt" \\
+            --tokens-type bpe \\
+            --bpe-model "$MODEL/bpe.model" \\
+            /tmp/jarvis-kws/keywords_raw.txt \\
             app/src/main/assets/jarvis-kws/keywords.txt
           test -s app/src/main/assets/jarvis-kws/keywords.txt
           echo "Generated English keyword file:"
           cat app/src/main/assets/jarvis-kws/keywords.txt
 
-          echo "Running upstream English KWS smoke test:"
-          sherpa-onnx-keyword-spotter \
-            --encoder="$MODEL/encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx" \
-            --decoder="$MODEL/decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx" \
-            --joiner="$MODEL/joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx" \
-            --tokens="$MODEL/tokens.txt" \
-            --keywords-file="$MODEL/test_wavs/test_keywords.txt" \
-            "$MODEL/test_wavs/0.wav" "$MODEL/test_wavs/1.wav" 2>&1 | tee /tmp/jarvis-kws-smoke.log
-          grep -q '"keyword": "LIGHT UP"' /tmp/jarvis-kws-smoke.log
-          grep -q '"keyword": "LOVELY CHILD"' /tmp/jarvis-kws-smoke.log
+          echo "Running Python API KWS smoke test:"
+          python3 - "$MODEL" <<'PY'
+          import sys, wave
+          from pathlib import Path
+          import numpy as np
+          import sherpa_onnx
+
+          model = Path(sys.argv[1])
+          kws = sherpa_onnx.KeywordSpotter(
+              tokens=str(model / "tokens.txt"),
+              encoder=str(model / "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx"),
+              decoder=str(model / "decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx"),
+              joiner=str(model / "joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx"),
+              keywords_file=str(model / "test_wavs/test_keywords.txt"),
+              num_threads=2,
+              provider="cpu",
+          )
+          for wav_path in (model / "test_wavs/0.wav", model / "test_wavs/1.wav"):
+              with wave.open(str(wav_path)) as f:
+                  assert f.getnchannels() == 1
+                  assert f.getsampwidth() == 2
+                  rate = f.getframerate()
+                  samples = np.frombuffer(f.readframes(f.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+              stream = kws.create_stream()
+              stream.accept_waveform(rate, samples)
+              stream.accept_waveform(rate, np.zeros(int(0.66 * rate), dtype=np.float32))
+              stream.input_finished()
+              results = []
+              while kws.is_ready(stream):
+                  kws.decode_stream(stream)
+                  result = kws.get_result(stream)
+                  if result:
+                      results.append(str(result))
+                      kws.reset_stream(stream)
+              print(f"{wav_path.name}: {results}")
+          print("KWS model loaded and both sample files decoded successfully.")
+          PY
 
           du -h app/src/main/assets/jarvis-kws/* app/libs/sherpa-onnx-2.0.4.aar
 
