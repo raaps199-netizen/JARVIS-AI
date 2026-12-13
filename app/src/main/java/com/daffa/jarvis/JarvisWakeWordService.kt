@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.KeywordSpotter
 import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
@@ -29,6 +30,7 @@ class JarvisWakeWordService : Service() {
         private const val CHANNEL_ID = "jarvis_wake_word"
         private const val NOTIFICATION_ID = 7301
         private const val SAMPLE_RATE = 16000
+        private const val TAG = "JarvisWakeWord"
 
         @Volatile
         var isRunning: Boolean = false
@@ -70,7 +72,8 @@ class JarvisWakeWordService : Service() {
         try {
             startKeywordSpotter()
         } catch (error: Exception) {
-            updateNotification("Wake word gagal dimulai: ${error.message ?: error.javaClass.simpleName}")
+            Log.e(TAG, "Wake word failed to start", error)
+            updateNotification("Gagal mulai: ${error.message ?: error.javaClass.simpleName}")
             stopSelf()
         }
         return START_STICKY
@@ -136,6 +139,7 @@ class JarvisWakeWordService : Service() {
 
         spotter = KeywordSpotter(assetManager = assets, config = config)
         stream = spotter!!.createStream()
+        Log.i(TAG, "Sherpa keyword spotter initialized")
 
         val minBytes = AudioRecord.getMinBufferSize(
             SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
@@ -143,7 +147,7 @@ class JarvisWakeWordService : Service() {
         require(minBytes > 0) { "AudioRecord buffer tidak didukung perangkat" }
         val bufferBytes = maxOf(minBytes * 2, SAMPLE_RATE / 5 * 2)
         audioRecord = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.MIC,
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
@@ -157,6 +161,9 @@ class JarvisWakeWordService : Service() {
         wakeLock?.acquire()
 
         audioRecord?.startRecording()
+        require(audioRecord?.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Mikrofon tidak masuk mode recording" }
+        updateNotification("Mesin wake word aktif • mikrofon merekam • ucapkan Hey Jarvis")
+        Log.i(TAG, "Microphone recording started; sampleRate=$SAMPLE_RATE")
         worker = Thread { listenLoop() }.apply {
             name = "JarvisWakeWord"
             start()
@@ -168,7 +175,8 @@ class JarvisWakeWordService : Service() {
         try {
             while (keepListening.get()) {
                 val count = audioRecord?.read(buffer, 0, buffer.size) ?: -1
-                if (count <= 0) continue
+                if (count < 0) throw IllegalStateException("AudioRecord.read gagal: $count")
+                if (count == 0) continue
                 val samples = FloatArray(count) { index -> buffer[index] / 32768.0f }
                 val localStream = stream ?: break
                 val localSpotter = spotter ?: break
@@ -178,6 +186,7 @@ class JarvisWakeWordService : Service() {
                     val detected = localSpotter.getResult(localStream).keyword
                     if (detected.isNotBlank()) {
                         localSpotter.reset(localStream)
+                        Log.i(TAG, "Keyword candidate detected: $detected")
                         val normalized = detected.uppercase()
                         if (normalized.contains("JARVIS") || normalized.contains("HEY")) {
                             onWakeWordDetected()
@@ -188,7 +197,8 @@ class JarvisWakeWordService : Service() {
             }
         } catch (error: Exception) {
             if (keepListening.get()) {
-                handler.post { updateNotification("Wake word berhenti: ${error.message ?: "kesalahan audio"}") }
+                Log.e(TAG, "Wake word listening loop failed", error)
+                handler.post { updateNotification("Pendeteksian berhenti: ${error.message ?: "kesalahan audio"}") }
             }
         }
     }
