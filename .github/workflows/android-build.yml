@@ -59,7 +59,7 @@ jobs:
 
       - name: Prepare Sherpa-ONNX runtime and English Hey Jarvis model
         run: |
-          set -euo pipefail
+          set -eu
           mkdir -p app/libs app/src/main/assets/jarvis-kws
           curl -fsSL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar -o app/libs/sherpa-onnx-2.0.4.aar
           echo "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc  app/libs/sherpa-onnx-2.0.4.aar" | sha256sum -c -
