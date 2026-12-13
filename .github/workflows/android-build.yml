@@ -57,35 +57,52 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Prepare Sherpa-ONNX runtime and Hey Jarvis model
+      - name: Prepare Sherpa-ONNX runtime and English Hey Jarvis model
         run: |
-          set -eu
+          set -euo pipefail
           mkdir -p app/libs app/src/main/assets/jarvis-kws
           curl -fsSL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar -o app/libs/sherpa-onnx-2.0.4.aar
           echo "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc  app/libs/sherpa-onnx-2.0.4.aar" | sha256sum -c -
-          curl -fsSL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2 -o /tmp/jarvis-kws.tar.bz2
+
+          MODEL_NAME=sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
+          curl -fsSL --retry 3 "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/${MODEL_NAME}.tar.bz2" -o /tmp/jarvis-kws.tar.bz2
           mkdir -p /tmp/jarvis-kws
           tar -xjf /tmp/jarvis-kws.tar.bz2 -C /tmp/jarvis-kws
-          MODEL=/tmp/jarvis-kws/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20
-          cp "$MODEL/encoder-epoch-13-avg-2-chunk-16-left-64.int8.onnx" app/src/main/assets/jarvis-kws/
-          cp "$MODEL/decoder-epoch-13-avg-2-chunk-16-left-64.onnx" app/src/main/assets/jarvis-kws/
-          cp "$MODEL/joiner-epoch-13-avg-2-chunk-16-left-64.int8.onnx" app/src/main/assets/jarvis-kws/
+          MODEL="/tmp/jarvis-kws/${MODEL_NAME}"
+
+          cp "$MODEL/encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx" app/src/main/assets/jarvis-kws/
+          cp "$MODEL/decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx" app/src/main/assets/jarvis-kws/
+          cp "$MODEL/joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx" app/src/main/assets/jarvis-kws/
           cp "$MODEL/tokens.txt" app/src/main/assets/jarvis-kws/
-          test -s "$MODEL/en.phone"
+          test -s "$MODEL/bpe.model"
           apt-get update
           apt-get install -y --no-install-recommends python3-pip
-          python3 -m pip install --break-system-packages --no-cache-dir sherpa-onnx click sentencepiece pypinyin
+          python3 -m pip install --break-system-packages --no-cache-dir sherpa-onnx click sentencepiece
           command -v sherpa-onnx-cli
-          printf 'HEY JARVIS @HEY_JARVIS\nJARVIS @JARVIS\n' > /tmp/jarvis-kws/keywords_raw.txt
+          command -v sherpa-onnx-keyword-spotter
+
+          printf 'HEY JARVIS\n' > /tmp/jarvis-kws/keywords_raw.txt
           sherpa-onnx-cli text2token \
             --tokens "$MODEL/tokens.txt" \
-            --tokens-type phone+ppinyin \
-            --lexicon "$MODEL/en.phone" \
+            --tokens-type bpe \
+            --bpe-model "$MODEL/bpe.model" \
             /tmp/jarvis-kws/keywords_raw.txt \
             app/src/main/assets/jarvis-kws/keywords.txt
           test -s app/src/main/assets/jarvis-kws/keywords.txt
-          echo "Generated keyword file:"
+          echo "Generated English keyword file:"
           cat app/src/main/assets/jarvis-kws/keywords.txt
+
+          echo "Running upstream English KWS smoke test:"
+          sherpa-onnx-keyword-spotter \
+            --encoder="$MODEL/encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx" \
+            --decoder="$MODEL/decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx" \
+            --joiner="$MODEL/joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx" \
+            --tokens="$MODEL/tokens.txt" \
+            --keywords-file="$MODEL/test_wavs/test_keywords.txt" \
+            "$MODEL/test_wavs/0.wav" "$MODEL/test_wavs/1.wav" 2>&1 | tee /tmp/jarvis-kws-smoke.log
+          grep -q '"keyword": "LIGHT UP"' /tmp/jarvis-kws-smoke.log
+          grep -q '"keyword": "LOVELY CHILD"' /tmp/jarvis-kws-smoke.log
+
           du -h app/src/main/assets/jarvis-kws/* app/libs/sherpa-onnx-2.0.4.aar
 
       - name: Build debug APK
