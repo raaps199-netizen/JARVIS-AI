@@ -76,7 +76,7 @@ jobs:
           apt-get install -y --no-install-recommends python3-pip
           python3 -m pip install --break-system-packages --no-cache-dir sherpa-onnx click sentencepiece pypinyin
           command -v sherpa-onnx-cli
-          printf 'HEY JARVIS @HEY_JARVIS\n' > /tmp/jarvis-kws/keywords_raw.txt
+          printf 'HEY JARVIS @HEY_JARVIS\nJARVIS @JARVIS\n' > /tmp/jarvis-kws/keywords_raw.txt
           sherpa-onnx-cli text2token \
             --tokens "$MODEL/tokens.txt" \
             --tokens-type phone+ppinyin \
