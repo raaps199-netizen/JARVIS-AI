@@ -80,13 +80,8 @@ jobs:
           python3 -m pip install --break-system-packages --no-cache-dir sherpa-onnx click sentencepiece numpy
           command -v sherpa-onnx-cli
 
-          printf 'HEY JARVIS\\n' > /tmp/jarvis-kws/keywords_raw.txt
-          sherpa-onnx-cli text2token \\
-            --tokens "$MODEL/tokens.txt" \\
-            --tokens-type bpe \\
-            --bpe-model "$MODEL/bpe.model" \\
-            /tmp/jarvis-kws/keywords_raw.txt \\
-            app/src/main/assets/jarvis-kws/keywords.txt
+          printf '%s\n' 'HEY JARVIS' > /tmp/jarvis-kws/keywords_raw.txt
+          sherpa-onnx-cli text2token --tokens "$MODEL/tokens.txt" --tokens-type bpe --bpe-model "$MODEL/bpe.model" /tmp/jarvis-kws/keywords_raw.txt app/src/main/assets/jarvis-kws/keywords.txt
           test -s app/src/main/assets/jarvis-kws/keywords.txt
           echo "Generated English keyword file:"
           cat app/src/main/assets/jarvis-kws/keywords.txt
