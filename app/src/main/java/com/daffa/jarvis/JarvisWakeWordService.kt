@@ -22,6 +22,7 @@ import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineStream
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 class JarvisWakeWordService : Service() {
     companion object {
@@ -39,6 +40,9 @@ class JarvisWakeWordService : Service() {
 
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val keepListening = AtomicBoolean(false)
+    private val totalSamplesRead = AtomicLong(0L)
+    private val totalDecodeCalls = AtomicLong(0L)
+    private var diagnosticsRunnable: Runnable? = null
     private var audioRecord: AudioRecord? = null
     private var spotter: KeywordSpotter? = null
     private var stream: OnlineStream? = null
@@ -133,7 +137,7 @@ class JarvisWakeWordService : Service() {
             ),
             keywordsFile = modelDir + "keywords.txt",
             keywordsScore = 1.5f,
-            keywordsThreshold = 0.30f,
+            keywordsThreshold = 0.25f,
             numTrailingBlanks = 1
         )
 
@@ -162,14 +166,29 @@ class JarvisWakeWordService : Service() {
 
         audioRecord?.startRecording()
         require(audioRecord?.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Mikrofon tidak masuk mode recording" }
-        updateNotification("Mesin wake word aktif • mikrofon merekam • ucapkan Hey Jarvis")
+        updateNotification("Mikrofon aktif • inferensi wake word dimulai")
         Log.i(TAG, "Microphone recording started; sampleRate=$SAMPLE_RATE")
+        startDiagnostics()
         worker = Thread { listenLoop() }.apply {
             name = "JarvisWakeWord"
             start()
         }
     }
 
+    private fun startDiagnostics() {
+        diagnosticsRunnable?.let { handler.removeCallbacks(it) }
+        val task = object : Runnable {
+            override fun run() {
+                if (!keepListening.get()) return
+                val audioSeconds = totalSamplesRead.get() / SAMPLE_RATE
+                val decodeCalls = totalDecodeCalls.get()
+                updateNotification("Audio ${audioSeconds}s • decode ${decodeCalls}x • ucapkan Hey Jarvis")
+                handler.postDelayed(this, 10_000L)
+            }
+        }
+        diagnosticsRunnable = task
+        handler.postDelayed(task, 10_000L)
+    }
     private fun listenLoop() {
         val buffer = ShortArray(SAMPLE_RATE / 10)
         try {
@@ -177,12 +196,14 @@ class JarvisWakeWordService : Service() {
                 val count = audioRecord?.read(buffer, 0, buffer.size) ?: -1
                 if (count < 0) throw IllegalStateException("AudioRecord.read gagal: $count")
                 if (count == 0) continue
+                totalSamplesRead.addAndGet(count.toLong())
                 val samples = FloatArray(count) { index -> buffer[index] / 32768.0f }
                 val localStream = stream ?: break
                 val localSpotter = spotter ?: break
                 localStream.acceptWaveform(samples, sampleRate = SAMPLE_RATE)
                 while (localSpotter.isReady(localStream)) {
                     localSpotter.decode(localStream)
+                    totalDecodeCalls.incrementAndGet()
                     val detected = localSpotter.getResult(localStream).keyword
                     if (detected.isNotBlank()) {
                         localSpotter.reset(localStream)
@@ -225,6 +246,8 @@ class JarvisWakeWordService : Service() {
 
     override fun onDestroy() {
         keepListening.set(false)
+        diagnosticsRunnable?.let { handler.removeCallbacks(it) }
+        diagnosticsRunnable = null
         isRunning = false
         try {
             audioRecord?.stop()
