@@ -1,9 +1,13 @@
 package com.daffa.jarvis
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.RemoteInput
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.os.Build
@@ -361,6 +365,7 @@ object SmartCallEscalationStore {
             .filter { it.startsWith(SESSION_PREFIX) || it.startsWith(MESSAGES_PREFIX) }
             .forEach { editor.remove(it) }
         editor.putBoolean(MODE_KEY, enabled).apply()
+        if (!enabled) SmartCallRingVolume.disarm(context)
     }
 
     @Synchronized
@@ -464,6 +469,180 @@ object SmartCallEscalationStore {
     }
 }
 
+object SmartCallRingVolume {
+    private const val PREFS = "jarvis_call_ring_volume"
+    private const val ORIGINAL_VOLUME_KEY = "original_volume"
+    private const val RESTORE_PENDING_KEY = "restore_pending"
+    private const val RESTORE_AT_KEY = "restore_at"
+    private const val ARMED_KEY = "call_boost_armed"
+    private const val LOCKED_KEY = "call_boost_locked"
+    private const val REQUEST_CODE = 71515
+    const val ACTION_RESTORE = "com.daffa.jarvis.RESTORE_CALL_RING_VOLUME"
+    private const val RESTORE_DELAY_MS = 5 * 60 * 1000L
+
+    data class Result(val success: Boolean, val detail: String)
+
+    @Synchronized
+    fun startInviteWindow(context: Context): Result {
+        return try {
+            val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val maximum = audio.getStreamMaxVolume(AudioManager.STREAM_RING)
+            if (maximum <= 0) return Result(false, "Level maksimum nada dering tidak tersedia.")
+
+            if (preferences.getBoolean(LOCKED_KEY, false)) {
+                audio.setStreamVolume(AudioManager.STREAM_RING, maximum, AudioManager.FLAG_SHOW_UI)
+                return Result(
+                    audio.getStreamVolume(AudioManager.STREAM_RING) >= maximum,
+                    "Volume dering sudah dipertahankan pada level maksimum setelah panggilan masuk."
+                )
+            }
+
+            val pending = preferences.getBoolean(RESTORE_PENDING_KEY, false)
+            val current = audio.getStreamVolume(AudioManager.STREAM_RING)
+            val original = if (pending) {
+                preferences.getInt(ORIGINAL_VOLUME_KEY, current)
+            } else {
+                current
+            }
+
+            audio.setStreamVolume(AudioManager.STREAM_RING, maximum, AudioManager.FLAG_SHOW_UI)
+            val actual = audio.getStreamVolume(AudioManager.STREAM_RING)
+            if (actual < maximum) {
+                return Result(false, "Android hanya mengatur volume ke $actual dari maksimum $maximum.")
+            }
+
+            val restoreAt = System.currentTimeMillis() + RESTORE_DELAY_MS
+            preferences.edit()
+                .putInt(ORIGINAL_VOLUME_KEY, original)
+                .putBoolean(RESTORE_PENDING_KEY, true)
+                .putLong(RESTORE_AT_KEY, restoreAt)
+                .putBoolean(ARMED_KEY, SmartCallEscalationStore.isRelaxModeEnabled(context))
+                .apply()
+            scheduleRestore(context, restoreAt)
+            Result(true, "Volume dering dinaikkan ke maksimum; pemulihan dijadwalkan 5 menit lagi.")
+        } catch (error: Exception) {
+            Result(false, error.message ?: error.javaClass.simpleName)
+        }
+    }
+
+    @Synchronized
+    fun onIncomingCall(context: Context): Result? {
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!preferences.getBoolean(ARMED_KEY, false)) return null
+        return try {
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val maximum = audio.getStreamMaxVolume(AudioManager.STREAM_RING)
+            if (maximum <= 0) return Result(false, "Level maksimum nada dering tidak tersedia.")
+            audio.setStreamVolume(AudioManager.STREAM_RING, maximum, AudioManager.FLAG_SHOW_UI)
+            val actual = audio.getStreamVolume(AudioManager.STREAM_RING)
+            if (actual >= maximum) {
+                cancelRestore(context)
+                preferences.edit()
+                    .putBoolean(RESTORE_PENDING_KEY, false)
+                    .remove(RESTORE_AT_KEY)
+                    .putBoolean(LOCKED_KEY, true)
+                    .apply()
+                Result(true, "Panggilan masuk terdeteksi; volume dering dipertahankan maksimum.")
+            } else {
+                Result(false, "Android hanya mengatur volume ke $actual dari maksimum $maximum.")
+            }
+        } catch (error: Exception) {
+            Result(false, error.message ?: error.javaClass.simpleName)
+        }
+    }
+
+    @Synchronized
+    fun restoreIfDue(context: Context) {
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!preferences.getBoolean(RESTORE_PENDING_KEY, false)) return
+        val restoreAt = preferences.getLong(RESTORE_AT_KEY, 0L)
+        val now = System.currentTimeMillis()
+        if (restoreAt > now) {
+            scheduleRestore(context, restoreAt)
+            return
+        }
+
+        try {
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val maximum = audio.getStreamMaxVolume(AudioManager.STREAM_RING)
+            val current = audio.getStreamVolume(AudioManager.STREAM_RING)
+            val original = preferences.getInt(ORIGINAL_VOLUME_KEY, current).coerceIn(0, maximum)
+            // Do not overwrite a manual volume adjustment made during the five-minute window.
+            if (current >= maximum) {
+                audio.setStreamVolume(AudioManager.STREAM_RING, original, AudioManager.FLAG_SHOW_UI)
+            }
+        } catch (_: Exception) {
+            // Clear the expired timer even if Android refuses the volume update.
+        } finally {
+            preferences.edit()
+                .putBoolean(RESTORE_PENDING_KEY, false)
+                .remove(RESTORE_AT_KEY)
+                .apply()
+        }
+    }
+
+    @Synchronized
+    fun disarm(context: Context) {
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (preferences.getBoolean(RESTORE_PENDING_KEY, false)) {
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            if (audio != null) {
+                try {
+                    val maximum = audio.getStreamMaxVolume(AudioManager.STREAM_RING)
+                    val current = audio.getStreamVolume(AudioManager.STREAM_RING)
+                    val original = preferences.getInt(ORIGINAL_VOLUME_KEY, current).coerceIn(0, maximum)
+                    if (current >= maximum) {
+                        audio.setStreamVolume(AudioManager.STREAM_RING, original, AudioManager.FLAG_SHOW_UI)
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+        cancelRestore(context)
+        preferences.edit()
+            .putBoolean(RESTORE_PENDING_KEY, false)
+            .putBoolean(ARMED_KEY, false)
+            .putBoolean(LOCKED_KEY, false)
+            .remove(RESTORE_AT_KEY)
+            .apply()
+    }
+
+    private fun scheduleRestore(context: Context, triggerAt: Long) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(context, SmartCallRingVolumeRestoreReceiver::class.java)
+            .setAction(ACTION_RESTORE)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+    }
+
+    private fun cancelRestore(context: Context) {
+        val intent = Intent(context, SmartCallRingVolumeRestoreReceiver::class.java)
+            .setAction(ACTION_RESTORE)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        alarmManager.cancel(pendingIntent)
+        pendingIntent.cancel()
+    }
+}
+
+class SmartCallRingVolumeRestoreReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action != SmartCallRingVolume.ACTION_RESTORE) return
+        SmartCallRingVolume.restoreIfDue(context)
+    }
+}
+
 class JarvisMessagingListenerService : NotificationListenerService() {
     private val worker = Executors.newSingleThreadExecutor()
 
@@ -472,6 +651,18 @@ class JarvisMessagingListenerService : NotificationListenerService() {
         val relaxModeEnabled = SmartCallEscalationStore.isRelaxModeEnabled(this)
         if (!autoReplyEnabled && !relaxModeEnabled) return
         if (sbn.packageName !in SUPPORTED_PACKAGES) return
+        if (isIncomingCallNotification(sbn)) {
+            val callResult = SmartCallRingVolume.onIncomingCall(this)
+            if (callResult != null) {
+                MessagingReplyDiagnostics.record(
+                    this,
+                    if (callResult.success) "Panggilan WhatsApp terdeteksi • dering maksimum"
+                    else "Panggilan WhatsApp terdeteksi • volume gagal dinaikkan",
+                    callResult.detail
+                )
+            }
+            return
+        }
         if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
 
         val extras = sbn.notification.extras ?: run {
@@ -613,27 +804,19 @@ Rules:
                 }
             }
             callAction == "accepted" && invited -> {
-                val volumeResult = raiseRingVolumeToMaximum()
-                if (volumeResult.success) {
-                    // Consent is recorded even if WhatsApp no longer exposes Quick Reply.
-                    // The ringtone remains at maximum until the owner changes it manually.
-                    SmartCallEscalationStore.markAccepted(this, sender)
-                    val confirmation = "Siap, volume nada dering panggilan Daffa sudah dinaikkan ke 100%. Silakan telepon sekarang."
-                    if (sendNotificationReply(sbn, confirmation)) {
-                        markHandled(sbn, sender, message)
-                        MessagingConversationMemory.recordExchange(this, sender, message, confirmation)
-                        MessagingReplyDiagnostics.record(this, "Kontak setuju menelepon • dering 100%", sender)
-                    } else {
-                        markHandled(sbn, sender, message)
-                        MessagingReplyDiagnostics.record(this, "Dering 100% • balasan konfirmasi gagal", sender)
-                        notifyOwner(
-                            "Volume dering dinaikkan",
-                            "Volume dering sekarang maksimum, tetapi Jarvis tidak bisa membalas $sender karena notifikasi tidak menyediakan tombol balas cepat."
-                        )
-                    }
+                SmartCallEscalationStore.markAccepted(this, sender)
+                val confirmation = "Siap, volume nada dering panggilan Daffa sudah dinaikkan ke 100%. Silakan telepon sekarang."
+                if (sendNotificationReply(sbn, confirmation)) {
+                    markHandled(sbn, sender, message)
+                    MessagingConversationMemory.recordExchange(this, sender, message, confirmation)
+                    MessagingReplyDiagnostics.record(this, "Kontak setuju menelepon • dering 100%", sender)
                 } else {
-                    MessagingReplyDiagnostics.record(this, "Gagal menaikkan volume dering", volumeResult.detail)
-                    notifyOwner("Volume dering gagal dinaikkan", volumeResult.detail)
+                    markHandled(sbn, sender, message)
+                    MessagingReplyDiagnostics.record(this, "Konfirmasi ajakan telepon gagal dikirim", sender)
+                    notifyOwner(
+                        "Konfirmasi ajakan telepon gagal",
+                        "Jarvis tidak bisa membalas $sender karena notifikasi tidak menyediakan tombol balas cepat."
+                    )
                 }
             }
             callAction == "declined" && invited -> {
@@ -658,29 +841,6 @@ Rules:
                 markHandled(sbn, sender, message)
                 MessagingReplyDiagnostics.record(this, "Belum ada aksi panggilan", "$sender • $callAction")
             }
-        }
-    }
-
-    private data class RingVolumeResult(val success: Boolean, val detail: String)
-
-    private fun raiseRingVolumeToMaximum(): RingVolumeResult {
-        return try {
-            val audioManager = getSystemService(android.content.Context.AUDIO_SERVICE) as AudioManager
-            val maximum = audioManager.getStreamMaxVolume(AudioManager.STREAM_RING)
-            if (maximum <= 0) return RingVolumeResult(false, "Level maksimum nada dering tidak tersedia.")
-            audioManager.setStreamVolume(
-                AudioManager.STREAM_RING,
-                maximum,
-                AudioManager.FLAG_SHOW_UI
-            )
-            val current = audioManager.getStreamVolume(AudioManager.STREAM_RING)
-            if (current >= maximum) {
-                RingVolumeResult(true, "Volume dering sekarang $current/$maximum.")
-            } else {
-                RingVolumeResult(false, "Android hanya mengatur volume ke $current dari maksimum $maximum.")
-            }
-        } catch (error: Exception) {
-            RingVolumeResult(false, error.message ?: error.javaClass.simpleName)
         }
     }
 
@@ -773,6 +933,36 @@ Rules:
         }
     }
 
+    private fun isIncomingCallNotification(sbn: StatusBarNotification): Boolean {
+        val notification = sbn.notification
+        val actionTitles = notification.actions.orEmpty().map {
+            it.title?.toString()?.lowercase().orEmpty()
+        }
+        val hasAnswerAction = actionTitles.any {
+            it.contains("answer") || it.contains("accept") || it.contains("jawab") || it.contains("terima")
+        }
+        val hasDeclineAction = actionTitles.any {
+            it.contains("decline") || it.contains("reject") || it.contains("tolak")
+        }
+        val isCallCategory = notification.category == Notification.CATEGORY_CALL
+        val hasCallSurface = notification.fullScreenIntent != null ||
+            notification.flags and Notification.FLAG_ONGOING_EVENT != 0
+        return (isCallCategory && (hasCallSurface || hasAnswerAction || hasDeclineAction)) ||
+            (hasAnswerAction && hasDeclineAction)
+    }
+
+    private fun isCallInvitation(text: String): Boolean {
+        val value = text.lowercase()
+        val callTerm = "(?:telepon|telpon|nelpon|nelfon|hubungi|call)"
+        val negative = Regex("(?i)\\b(?:jangan|tidak|nggak|enggak|gak|ga|belum|bukan)\\b.{0,35}\\b$callTerm\\b")
+        if (negative.containsMatchIn(value)) return false
+        val invitation = Regex(
+            "(?i)\\b(?:boleh|silakan|silahkan|langsung|bisa|coba|ayo)\\b.{0,45}\\b$callTerm\\b|" +
+                "\\b$callTerm\\b.{0,40}\\b(?:aja|saja|langsung|sekarang|ya|daffa)\\b"
+        )
+        return invitation.containsMatchIn(value)
+    }
+
     private fun sendNotificationReply(sbn: StatusBarNotification, text: String): Boolean {
         val actions = sbn.notification.actions ?: return false
         val action = actions.firstOrNull { candidate ->
@@ -790,6 +980,15 @@ Rules:
         val fillInIntent = Intent()
         RemoteInput.addResultsToIntent(inputs, fillInIntent, results)
         action.actionIntent.send(this, 0, fillInIntent)
+        if (isCallInvitation(text)) {
+            val volumeResult = SmartCallRingVolume.startInviteWindow(this)
+            if (volumeResult.success) {
+                MessagingReplyDiagnostics.record(this, "Ajakan telepon • dering dinaikkan sementara", volumeResult.detail)
+            } else {
+                MessagingReplyDiagnostics.record(this, "Ajakan telepon • volume gagal dinaikkan", volumeResult.detail)
+                notifyOwner("Volume dering belum bisa dinaikkan", volumeResult.detail)
+            }
+        }
         return true
     }
 
