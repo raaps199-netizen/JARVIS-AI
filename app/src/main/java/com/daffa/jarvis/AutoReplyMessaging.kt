@@ -899,8 +899,7 @@ class JarvisMessagingListenerService : NotificationListenerService() {
                     group,
                     groupMessages.ifEmpty { listOf(fallbackText) }
                 )
-                if (!autoReplyEnabled &&
-                    MessagingApprovalAssistantStore.isMentionOfOwner(this, currentPayload) &&
+                if (MessagingApprovalAssistantStore.isMentionOfOwner(this, currentPayload) &&
                     MessagingApprovalAssistantStore.claimPrompt(this, sbn.packageName, group, currentPayload)
                 ) {
                     worker.execute {
@@ -948,7 +947,10 @@ class JarvisMessagingListenerService : NotificationListenerService() {
             }
         }
 
-        if (approvalAssistantEnabled && !autoReplyEnabled && !relaxModeEnabled) {
+        val hasAutoReplyRule = autoReplyEnabled &&
+            (MessagingActivityStatusStore.activeRule(this) != null ||
+                MessagingReplyRuleStore.find(this, sender) != null)
+        if (approvalAssistantEnabled && !relaxModeEnabled && !hasAutoReplyRule) {
             if (MessagingApprovalAssistantStore.claimPrompt(this, sbn.packageName, sender, message)) {
                 worker.execute {
                     postApprovalNotification(
