@@ -191,6 +191,102 @@ object MessagingReplyDiagnostics {
     }
 }
 
+object MessagingActivityStatusStore {
+    private const val PREFS = "jarvis_messaging_activity_status"
+    private const val ACTIVE_KEY = "active"
+    private const val INSTRUCTION_KEY = "instruction"
+    private const val SAMPLE_KEY = "sample"
+    private const val UPDATED_AT_KEY = "updated_at"
+
+    fun looksLikeActivationRequest(text: String): Boolean {
+        val value = text.lowercase()
+        val hasCondition = listOf(
+            "kalau ada yang", "kalo ada yang", "kalau ada orang",
+            "kalo ada orang", "nanti kalau ada", "nanti kalo ada",
+            "setiap ada yang", "siapa pun yang"
+        ).any(value::contains)
+        val hasChannel = listOf("whatsapp", "ngechat", "chat", "pesan").any(value::contains) ||
+            Regex("\\bwa\\b").containsMatchIn(value)
+        val hasReplyAction = listOf("balas", "bales", "jawab", "kasih tahu", "kasih tau", "bilang")
+            .any(value::contains)
+        val hasActivity = listOf(
+            "gw mau", "gue mau", "gua mau", "aku mau", "saya mau",
+            "gw lagi", "gue lagi", "gua lagi", "aku lagi", "saya lagi",
+            "sedang ", "akan "
+        ).any(value::contains)
+        return hasCondition && hasChannel && hasReplyAction && hasActivity
+    }
+
+    fun isStopCommand(context: Context, text: String): Boolean {
+        if (!isActive(context)) return false
+        val value = text.lowercase().replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+            .replace(Regex("\\s+"), " ").trim()
+        val explicit = listOf(
+            "stop status aktivitas", "matikan status aktivitas", "akhiri status aktivitas",
+            "nonaktifkan status aktivitas", "hapus status aktivitas",
+            "gw udah selesai", "gue udah selesai", "gua udah selesai",
+            "aku udah selesai", "saya sudah selesai", "gw sudah selesai",
+            "gue sudah selesai", "gua sudah selesai", "udah selesai", "sudah selesai",
+            "gw udah kelar", "gue udah kelar", "gua udah kelar",
+            "aku udah kelar", "udah kelar", "sudah kelar",
+            "gw udah beres", "gue udah beres", "udah beres", "sudah beres",
+            "selesai ngedit", "selesai kerja", "selesai belajar", "selesai makan",
+            "selesai olahraga", "selesai rapat"
+        )
+        return explicit.any { value == it || value.startsWith("$it ") }
+    }
+
+    @Synchronized
+    fun activate(context: Context, rule: MessagingReplyRule) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(ACTIVE_KEY, true)
+            .putString(INSTRUCTION_KEY, rule.instruction.take(2000))
+            .putString(SAMPLE_KEY, (rule.replyText ?: "").take(500))
+            .putLong(UPDATED_AT_KEY, System.currentTimeMillis())
+            .apply()
+    }
+
+    @Synchronized
+    fun clear(context: Context): Boolean {
+        val wasActive = isActive(context)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(ACTIVE_KEY, false)
+            .remove(INSTRUCTION_KEY)
+            .remove(SAMPLE_KEY)
+            .remove(UPDATED_AT_KEY)
+            .apply()
+        return wasActive
+    }
+
+    fun isActive(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(ACTIVE_KEY, false)
+
+    fun activeRule(context: Context): MessagingReplyRule? {
+        if (!isActive(context)) return null
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val instruction = preferences.getString(INSTRUCTION_KEY, null)?.takeIf { it.isNotBlank() }
+            ?: return null
+        val sample = preferences.getString(SAMPLE_KEY, null)?.takeIf { it.isNotBlank() }
+        return MessagingReplyRule(
+            target = "*",
+            instruction = """
+                OWNER'S ACTIVE ACTIVITY STATUS:
+                $instruction
+                This activity status remains current until the owner explicitly says it is finished or gives a replacement status.
+                """.trimIndent(),
+            replyText = sample
+        )
+    }
+
+    fun statusLabel(context: Context): String {
+        if (!isActive(context)) return "STATUS AKTIVITAS MATI • Tidak ada aktivitas yang dibagikan otomatis."
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val instruction = preferences.getString(INSTRUCTION_KEY, null).orEmpty()
+        return "STATUS AKTIVITAS AKTIF • $instruction"
+    }
+}
+
 object MessagingInstructionParser {
     fun looksLikeRuleInstruction(text: String): Boolean {
         val value = text.lowercase()
@@ -219,9 +315,12 @@ Important:
 - Do not add facts, reasons, or promises that the owner did not provide.
 - Jarvis must be transparent that it is Jarvis, not Daffa. Do not write as though you are Daffa.
 - If the owner names multiple contacts, include each name as a separate item in "targets". Names separated by "/", commas, "dan", or "atau" are multiple targets.
-- Use scope "all" and targets ["*"] only when the owner clearly says anyone, everyone, all contacts, or siapa pun.
+- Use scope "all" and targets ["*"] when the owner clearly says anyone, everyone, all contacts, siapa pun, "kalau ada yang WA", "kalo ada yang WhatsApp", or "kalau ada orang yang ngechat". In Indonesian these phrases mean any private sender, not an unknown target.
 - If one or more specific people are named, use scope "sender".
-- If the target is unclear or unnamed and the owner did not clearly say everyone, return {"scope":"invalid","targets":[],"reply_text":"","reply_guidance":""}.
+- The app itself excludes WhatsApp group notifications. A rule for all contacts applies only to private one-to-one chats.
+- If the owner describes a current activity (for example "gw lagi ngedit" or "gw mau belajar"), treat only that stated activity as a factual status. Do not add a location, duration, reason, or availability that was not given.
+- If the owner's instruction contains a current activity, the ready-to-send sample should say Jarvis is informing the sender of that activity, without impersonating Daffa.
+- If the target is unclear or unnamed and the owner did not clearly express a broad "anyone" rule, return {"scope":"invalid","targets":[],"reply_text":"","reply_guidance":""}.
 
 OWNER_INPUT_JSON: $inputJson
 """.trimIndent()
