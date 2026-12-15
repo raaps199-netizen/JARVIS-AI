@@ -686,7 +686,7 @@ class MainActivity : Activity() {
                     MessagingReplyRuleStore.save(this, configuredRule)
                     val targetLabel = if (configuredRule.target == "*") "semua kontak WhatsApp pribadi" else configuredRule.target.replace(" | ", " dan ")
                     val outgoingReply = configuredRule.replyText ?: configuredRule.instruction
-                    val reply = "Siap. Aturan untuk $targetLabel sudah disimpan. Saat mereka mengirim pesan, Jarvis akan mengirim: \"$outgoingReply\""
+                    val reply = "Siap. Aturan untuk $targetLabel sudah disimpan. Setiap ada pesan baru, AI Jarvis akan membaca isi notifikasi dan menyusun balasan sesuai konteks. Arah balasannya: \"$outgoingReply\""
                     aiHistory.add(message to reply)
                     while (aiHistory.size > 6) aiHistory.removeAt(0)
                     latestCloudReply = reply
@@ -759,7 +759,7 @@ class MainActivity : Activity() {
                 val target = if (item.target == "*") "Semua kontak" else item.target
                 val outgoingReply = item.replyText
                 if (!outgoingReply.isNullOrBlank()) {
-                    "$target:\nBalasan yang akan dikirim: $outgoingReply"
+                    "$target:\nAI menyesuaikan balasan dengan pesan masuk. Arah balasan: $outgoingReply"
                 } else {
                     "$target:\nPanduan balasan lama: ${item.instruction}"
                 }
