@@ -53,6 +53,8 @@ class MainActivity : Activity() {
     private lateinit var messagingAutoReplyStatus: TextView
     private lateinit var messagingRulesOutput: TextView
     private lateinit var messagingDiagnosticsOutput: TextView
+    private lateinit var smartCallModeStatus: TextView
+    private lateinit var smartCallModeToggle: Button
     private lateinit var messagingAutoReplyToggle: Button
     private val autoReplyNotificationRequestCode = 1006
     private var cloudAiBusy = false
@@ -199,6 +201,14 @@ class MainActivity : Activity() {
             "Jarvis bisa membalas pesan masuk sesuai aturan yang lu berikan."
         )
         messagingAutoReplyStatus = addOutput(messagingCard, "Memeriksa izin notifikasi...")
+        smartCallModeStatus = addOutput(messagingCard, "Mode Santai nonaktif.")
+        smartCallModeToggle = addButton(messagingCard, "Aktifkan Mode Santai") {
+            toggleSmartCallMode()
+        }
+        addOutput(
+            messagingCard,
+            "Mode Santai: setelah percakapan pribadi berjalan minimal 5 menit dan setidaknya 3 pesan masuk, Jarvis dapat menawarkan panggilan. Volume dering dinaikkan ke maksimum hanya setelah kontak menyetujui, lalu tetap maksimum sampai lu ubah sendiri."
+        )
         messagingRulesOutput = addOutput(messagingCard, "Belum ada aturan balasan otomatis.")
         messagingDiagnosticsOutput = addOutput(messagingCard, "Diagnostik: belum ada event.")
         addButton(messagingCard, "Refresh diagnostik") { updateMessagingUi() }
@@ -585,6 +595,43 @@ class MainActivity : Activity() {
             return
         }
         val lowerMessage = message.lowercase()
+        val compactCommand = lowerMessage.replace(Regex("[^\\p{L}\\p{N}\\s]"), " ").replace(Regex("\\s+"), " ").trim()
+        val enableRelaxMode = listOf(
+            "aktifkan mode santai", "nyalakan mode santai", "mode santai on",
+            "gw lagi mode santai", "gue lagi mode santai", "saya sedang mode santai",
+            "aku lagi mode santai", "mulai mode santai"
+        ).any { compactCommand == it }
+        val disableRelaxMode = listOf(
+            "matikan mode santai", "nonaktifkan mode santai", "mode santai off",
+            "akhiri mode santai", "stop mode santai", "aktifkan mode fokus"
+        ).any { compactCommand == it }
+        if (enableRelaxMode) {
+            if (!hasNotificationListenerAccess()) {
+                cloudAiStatus.text = "Mode Santai belum aktif. Aktifkan Akses Notifikasi Jarvis di pengaturan Android, lalu ulangi perintah."
+                openNotificationAccessSettings()
+                return
+            }
+            SmartCallEscalationStore.setRelaxModeEnabled(this, true)
+            updateMessagingUi()
+            val reply = "Mode Santai aktif. Jarvis akan memantau percakapan WhatsApp pribadi. Setelah minimal 5 menit dan 3 pesan masuk, Jarvis dapat menawarkan panggilan. Volume dering hanya dinaikkan ke 100% setelah kontak menyetujui, dan tidak akan diturunkan otomatis."
+            aiHistory.add(message to reply)
+            latestCloudReply = reply
+            cloudAiOutput.text = renderAiHistory()
+            cloudAiOutput.visibility = View.VISIBLE
+            cloudAiStatus.text = reply
+            return
+        }
+        if (disableRelaxMode) {
+            SmartCallEscalationStore.setRelaxModeEnabled(this, false)
+            updateMessagingUi()
+            val reply = "Mode Santai dimatikan. Volume dering tetap pada level terakhir; Jarvis tidak akan menaikkan atau mengubahnya lagi."
+            aiHistory.add(message to reply)
+            latestCloudReply = reply
+            cloudAiOutput.text = renderAiHistory()
+            cloudAiOutput.visibility = View.VISIBLE
+            cloudAiStatus.text = reply
+            return
+        }
         if ((lowerMessage.contains("matikan") || lowerMessage.contains("nonaktifkan") || lowerMessage.contains("stop")) &&
             (lowerMessage.contains("auto-reply") || lowerMessage.contains("auto reply") || lowerMessage.contains("balasan otomatis"))
         ) {
@@ -727,6 +774,17 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun toggleSmartCallMode() {
+        if (!hasNotificationListenerAccess()) {
+            messagingAutoReplyStatus.text = "Aktifkan akses notifikasi Jarvis di Pengaturan Android dulu."
+            openNotificationAccessSettings()
+            return
+        }
+        val enabled = !SmartCallEscalationStore.isRelaxModeEnabled(this)
+        SmartCallEscalationStore.setRelaxModeEnabled(this, enabled)
+        updateMessagingUi()
+    }
+
     private fun toggleMessagingAutoReply() {
         if (MessagingReplyRuleStore.all(this).isEmpty()) {
             messagingAutoReplyStatus.text = "Belum ada aturan. Tulis instruksi auto-reply di chat Jarvis terlebih dahulu."
@@ -767,6 +825,13 @@ class MainActivity : Activity() {
         }
         messagingAutoReplyToggle.text = if (enabled) "Matikan auto-reply" else "Aktifkan auto-reply"
         messagingDiagnosticsOutput.text = "Diagnostik terakhir: " + MessagingReplyDiagnostics.latest(this)
+        val relaxMode = SmartCallEscalationStore.isRelaxModeEnabled(this)
+        smartCallModeStatus.text = when {
+            !hasAccess && relaxMode -> "Mode Santai tersimpan, tetapi akses notifikasi perlu diaktifkan kembali."
+            relaxMode -> "MODE SANTAI AKTIF • Panggilan hanya ditawarkan setelah 5 menit dan persetujuan kontak."
+            else -> "MODE SANTAI MATI • Fitur Smart Call tidak berjalan."
+        }
+        smartCallModeToggle.text = if (relaxMode) "Matikan Mode Santai" else "Aktifkan Mode Santai"
     }
 
     private fun scrollConversationToBottom() {
