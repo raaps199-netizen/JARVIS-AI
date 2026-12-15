@@ -1,12 +1,15 @@
 package com.daffa.jarvis
 
 import java.util.Locale
+import java.time.LocalDate
+import java.time.ZoneId
 
 data class LocalCommandResult(
     val reply: String,
     val actionType: String = "none",
     val actionQuery: String = "",
-    val status: String = "Local command engine selesai memproses perintah."
+    val status: String = "Local command engine selesai memproses perintah.",
+    val actionPayload: String = ""
 )
 
 object LocalCommandEngine {
@@ -45,6 +48,25 @@ object LocalCommandEngine {
         if (normalized.isBlank()) {
             return LocalCommandResult("Perintahnya belum terbaca. Coba ulangi.")
         }
+
+        val rememberMatch = Regex(
+            "^(?:jarvis\\\\s+)?(?:ingat bahwa|ingat|catat bahwa|catat)\\\\s+(.+)$",
+            RegexOption.IGNORE_CASE
+        ).find(message.trim())
+        if (rememberMatch != null) {
+            val note = rememberMatch.groupValues[1].trim()
+            if (note.isNotBlank()) {
+                return LocalCommandResult(
+                    "Gue simpan ke memori pribadi lu.",
+                    actionType = "memory_save",
+                    actionQuery = note,
+                    status = "Catatan pribadi siap disimpan."
+                )
+            }
+        }
+
+        val calendarRequest = parseCalendarRequest(message)
+        if (calendarRequest != null) return calendarRequest
 
         if (normalized in listOf("halo", "hai", "hello", "hi", "pagi", "selamat pagi", "selamat siang", "selamat malam")) {
             return LocalCommandResult("Halo. Jarvis siap membantu dengan perintah perangkat yang tersedia.")
@@ -149,4 +171,64 @@ object LocalCommandEngine {
             status = "Perintah belum didukung oleh local command engine."
         )
     }
+    private fun parseCalendarRequest(message: String): LocalCommandResult? {
+        val lower = message.lowercase(Locale.ROOT)
+        val looksLikeScheduling = listOf("jadwal", "jadwalkan", "jadwalin", "meeting", "kalender")
+            .any(lower::contains) &&
+            listOf("buat", "bikin", "jadwal", "jadwalkan", "jadwalin", "masukkan", "masukin")
+                .any(lower::contains)
+        if (!looksLikeScheduling) return null
+
+        val timeMatch = Regex(
+            "(?i)\\\\bjam\\\\s*(\\\\d{1,2})(?:[:.](\\\\d{2}))?\\\\s*(pagi|siang|sore|malam)?\\\\b"
+        ).find(lower)
+        if (timeMatch == null) {
+            return LocalCommandResult(
+                "Bisa. Sebutkan hari dan jamnya, misalnya: 'Buat jadwal meeting besok jam 10'.",
+                actionType = "calendar_need_details"
+            )
+        }
+
+        val dayOffset = when {
+            lower.contains("lusa") -> 2L
+            lower.contains("besok") -> 1L
+            lower.contains("hari ini") -> 0L
+            else -> return LocalCommandResult(
+                "Tanggalnya belum disebut. Contoh: 'Jadwalkan meeting besok jam 10'.",
+                actionType = "calendar_need_details"
+            )
+        }
+
+        var hour = timeMatch.groupValues[1].toIntOrNull() ?: return null
+        val minute = timeMatch.groupValues[2].toIntOrNull() ?: 0
+        val period = timeMatch.groupValues[3]
+        if (hour !in 0..23 || minute !in 0..59) {
+            return LocalCommandResult("Jam yang disebut belum valid. Coba format jam 10 atau jam 10:30.")
+        }
+        if (period == "malam" && hour in 1..11) hour += 12
+        if (period == "siang" && hour in 1..11) hour += 12
+        if (period == "pagi" && hour == 12) hour = 0
+
+        val date = LocalDate.now().plusDays(dayOffset)
+        val startMillis = date.atTime(hour, minute).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val endMillis = startMillis + 60L * 60L * 1000L
+
+        val title = message
+            .replace(Regex("(?i)\\\\b(jarvis|tolong|coba|buat|bikin|jadwalkan|jadwalin|jadwal|masukkan|masukin|ke|kalender)\\\\b"), " ")
+            .replace(Regex("(?i)\\\\b(hari ini|besok|lusa)\\\\b"), " ")
+            .replace(timeMatch.value, " ")
+            .replace(Regex("[,.;!?]"), " ")
+            .replace(Regex("\\\\s+"), " ")
+            .trim()
+            .ifBlank { "Jadwal baru" }
+
+        return LocalCommandResult(
+            "Gue siapkan draft kalender. Cek tanggal dan jamnya sebelum menekan Simpan.",
+            actionType = "calendar_event",
+            actionQuery = title.take(120),
+            actionPayload = "$startMillis|$endMillis",
+            status = "Draft acara kalender siap ditinjau."
+        )
+    }
+
 }
