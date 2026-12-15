@@ -50,6 +50,9 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <receiver
+            android:name=".SmartCallRingVolumeRestoreReceiver"
+            android:exported="false" />
         <service
             android:name=".JarvisWakeWordService"
             android:exported="false"
