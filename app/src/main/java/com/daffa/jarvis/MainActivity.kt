@@ -56,6 +56,11 @@ class MainActivity : Activity() {
     private lateinit var messagingHistoryStatus: TextView
     private lateinit var messagingHistoryToggle: Button
     private lateinit var smartCallModeStatus: TextView
+    private lateinit var dashboardScroll: ScrollView
+    private lateinit var pageContainer: LinearLayout
+    private lateinit var pageTitle: TextView
+    private lateinit var backHomeButton: Button
+    private val sectionPages = linkedMapOf<String, LinearLayout>()
     private lateinit var smartCallModeToggle: Button
     private lateinit var messagingAutoReplyToggle: Button
     private val autoReplyNotificationRequestCode = 1006
