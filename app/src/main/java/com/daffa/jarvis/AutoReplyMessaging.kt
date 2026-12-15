@@ -49,8 +49,22 @@ object MessagingReplyRuleStore {
 
     @Synchronized
     fun save(context: android.content.Context, rule: MessagingReplyRule) {
-        val updated = all(context).filterNot {
-            normalize(it.target) == normalize(rule.target)
+        val newTargets = rule.target.split("|").map { normalize(it) }.filter { it.isNotBlank() }.toSet()
+        val updated = all(context).flatMap { existing ->
+            if (existing.target == "*" || rule.target == "*") {
+                listOf(existing)
+            } else {
+                val remainingTargets = existing.target.split("|")
+                    .map { it.trim() }
+                    .filter { normalize(it) !in newTargets }
+                if (remainingTargets.isEmpty()) {
+                    emptyList()
+                } else if (remainingTargets.size == existing.target.split("|").size) {
+                    listOf(existing)
+                } else {
+                    listOf(existing.copy(target = remainingTargets.joinToString(" | ")))
+                }
+            }
         } + rule
         val array = JSONArray()
         updated.forEach {
