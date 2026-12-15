@@ -518,11 +518,15 @@ class JarvisMessagingListenerService : NotificationListenerService() {
             autoReplyEnabled && rule != null -> worker.execute {
                 handleIncoming(sbn, sender, message, rule)
             }
-            relaxModeEnabled -> MessagingReplyDiagnostics.record(
-                this,
-                "Mode Santai memantau percakapan",
-                "$sender • menunggu percakapan minimal 5 menit dan 3 pesan"
-            )
+            relaxModeEnabled -> {
+                // Prevent Android notification refreshes from counting one message twice.
+                markHandled(sbn, sender, message)
+                MessagingReplyDiagnostics.record(
+                    this,
+                    "Mode Santai memantau percakapan",
+                    "$sender • menunggu percakapan minimal 5 menit dan 3 pesan"
+                )
+            }
         }
     }
 
