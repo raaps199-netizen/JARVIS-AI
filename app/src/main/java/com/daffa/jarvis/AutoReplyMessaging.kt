@@ -1301,7 +1301,7 @@ $transcript
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
                 NotificationChannel(
-                    OWNER_CHANNEL,
+                    APPROVAL_CHANNEL,
                     "Jarvis WhatsApp approval",
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
@@ -1309,7 +1309,7 @@ $transcript
                 }
             )
         }
-        val builder = Notification.Builder(this, OWNER_CHANNEL)
+        val builder = Notification.Builder(this, APPROVAL_CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_email)
             .setContentTitle(title)
             .setContentText(message.take(220))
@@ -1549,6 +1549,7 @@ $transcript
         private const val OWN_REPLY_WINDOW_MS = 120_000L
         private val DEDUPE_LOCK = Any()
         private const val OWNER_CHANNEL = "jarvis_message_assistant"
+        private const val APPROVAL_CHANNEL = "jarvis_whatsapp_approval"
         private const val UNKNOWN_REPLY =
             "Maaf, aku Jarvis, asisten Daffa. Aku belum tahu soal itu. Nanti aku sampaikan ke Daffa."
     }
