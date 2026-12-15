@@ -728,11 +728,6 @@ class MainActivity : Activity() {
             messagingAutoReplyStatus.text = "Belum ada aturan. Tulis instruksi auto-reply di chat Jarvis terlebih dahulu."
             return
         }
-        if (MessagingReplyRuleStore.isEnabled(this)) {
-            MessagingReplyRuleStore.setEnabled(this, false)
-            updateMessagingUi()
-            return
-        }
         if (!hasNotificationListenerAccess()) {
             messagingAutoReplyStatus.text = "Aktifkan akses notifikasi Jarvis di Pengaturan Android dulu."
             openNotificationAccessSettings()
@@ -747,7 +742,7 @@ class MainActivity : Activity() {
             )
             return
         }
-        MessagingReplyRuleStore.setEnabled(this, true)
+        MessagingReplyRuleStore.setEnabled(this, !MessagingReplyRuleStore.isEnabled(this))
         updateMessagingUi()
     }
 
