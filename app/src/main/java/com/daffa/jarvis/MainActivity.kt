@@ -684,8 +684,9 @@ class MainActivity : Activity() {
                 val configuredRule = rule
                 if (configuredRule != null) {
                     MessagingReplyRuleStore.save(this, configuredRule)
-                    val targetLabel = if (configuredRule.target == "*") "semua kontak WhatsApp pribadi" else configuredRule.target
-                    val reply = "Siap. Aturan untuk $targetLabel sudah disimpan. Jarvis akan membalas sesuai instruksi dan memberi tahu lu kalau dia belum tahu jawabannya."
+                    val targetLabel = if (configuredRule.target == "*") "semua kontak WhatsApp pribadi" else configuredRule.target.replace(" | ", " dan ")
+                    val outgoingReply = configuredRule.replyText ?: configuredRule.instruction
+                    val reply = "Siap. Aturan untuk $targetLabel sudah disimpan. Saat mereka mengirim pesan, Jarvis akan mengirim: \"$outgoingReply\""
                     aiHistory.add(message to reply)
                     while (aiHistory.size > 6) aiHistory.removeAt(0)
                     latestCloudReply = reply
@@ -756,8 +757,12 @@ class MainActivity : Activity() {
         } else {
             rules.joinToString("\n\n") { item ->
                 val target = if (item.target == "*") "Semua kontak" else item.target
-                val instruction = item.instruction
-                "$target:\n$instruction"
+                val outgoingReply = item.replyText
+                if (!outgoingReply.isNullOrBlank()) {
+                    "$target:\nBalasan yang akan dikirim: $outgoingReply"
+                } else {
+                    "$target:\nPanduan balasan lama: ${item.instruction}"
+                }
             }
         }
         messagingAutoReplyToggle.text = if (enabled) "Matikan auto-reply" else "Aktifkan auto-reply"
