@@ -16,7 +16,12 @@ class JarvisAccessibilityService : AccessibilityService() {
         }
         instance = this
     }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val packageName = event.packageName?.toString().orEmpty()
+            JarvisProactiveContextStore.recordForegroundApp(this, packageName)
+        }
+    }
     override fun onInterrupt() = Unit
     override fun onDestroy() {
         if (instance === this) instance = null
