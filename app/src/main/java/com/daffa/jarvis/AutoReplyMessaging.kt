@@ -852,13 +852,20 @@ class SmartCallRingVolumeRestoreReceiver : BroadcastReceiver() {
 class JarvisMessagingListenerService : NotificationListenerService() {
     private val worker = Executors.newSingleThreadExecutor()
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        WhatsAppDigestStore.schedule(this)
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val autoReplyEnabled = MessagingReplyRuleStore.isEnabled(this)
         val relaxModeEnabled = SmartCallEscalationStore.isRelaxModeEnabled(this)
         val historyEnabled = MessagingChatHistoryStore.isEnabled(this)
         val approvalAssistantEnabled = MessagingApprovalAssistantStore.isEnabled(this)
-        if (!autoReplyEnabled && !relaxModeEnabled && !historyEnabled && !approvalAssistantEnabled) return
+        val digestEnabled = WhatsAppDigestStore.isEnabled(this)
+        if (!autoReplyEnabled && !relaxModeEnabled && !historyEnabled && !approvalAssistantEnabled && !digestEnabled) return
         if (sbn.packageName !in SUPPORTED_PACKAGES) return
+        if (digestEnabled) WhatsAppDigestStore.schedule(this)
         if (isIncomingCallNotification(sbn)) {
             val callResult = SmartCallRingVolume.onIncomingCall(this)
             if (callResult != null) {
@@ -893,6 +900,11 @@ class JarvisMessagingListenerService : NotificationListenerService() {
                 .filter { it.isNotBlank() }
                 .distinct()
                 .joinToString("\n")
+            if (digestEnabled) {
+                (groupMessages.ifEmpty { listOf(fallbackText) }).forEach { snippet ->
+                    WhatsAppDigestStore.record(this, group, "Pesan grup", snippet, sbn.postTime)
+                }
+            }
             if (approvalAssistantEnabled && currentPayload.isNotBlank()) {
                 val contextText = MessagingApprovalAssistantStore.recordGroupContext(
                     this,
@@ -932,6 +944,10 @@ class JarvisMessagingListenerService : NotificationListenerService() {
         if (wasRecentlySentByJarvis(message)) {
             MessagingReplyDiagnostics.record(this, "Notifikasi balasan Jarvis sendiri dilewati", sender)
             return
+        }
+
+        if (digestEnabled) {
+            WhatsAppDigestStore.record(this, sender, sender, message, sbn.postTime)
         }
 
         if (historyEnabled) {
