@@ -1365,7 +1365,7 @@ class MainActivity : Activity() {
                     return "Izin notifikasi belum aktif. Izinkan notifikasi Jarvis, lalu ulangi perintah jadwal."
                 }
                 val label = JarvisRoutineScheduler.schedule(this, action)
-                "Tugas '" + label + "' berhasil dijadwalkan. HP harus tetap menyala. Ketika waktunya tiba, Jarvis mengubah volume dan menampilkan notifikasi untuk membuka aplikasi/video."
+                "Tugas '" + label + "' berhasil dijadwalkan. HP harus tetap menyala. Saat alarm aktif, Jarvis akan mencoba menyalakan layar, menaikkan volume media, dan membuka link YouTube. Android/XOS tetap dapat meminta autentikasi atau menahan aplikasi."
             }
             "whatsapp_send" -> {
                 val recipient = action.optString("recipient").trim()
