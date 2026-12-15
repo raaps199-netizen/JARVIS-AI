@@ -1120,13 +1120,13 @@ class MainActivity : Activity() {
                 val contextParts = mutableListOf<String>()
                 if (historyQuestion && historyEnabled) {
                     val savedChats = MessagingChatHistoryStore.buildRelevantContext(this, message)
-                    if (savedChats.isNotBlank()) contextParts.add("RIWAYAT WHATSAPP:\\n$savedChats")
+                    if (savedChats.isNotBlank()) contextParts.add("RIWAYAT WHATSAPP:\n$savedChats")
                 }
                 val personalMemory = JarvisMemoryStore.buildRelevantContext(this, message)
-                if (personalMemory.isNotBlank()) contextParts.add("MEMORI PRIBADI:\\n$personalMemory")
+                if (personalMemory.isNotBlank()) contextParts.add("MEMORI PRIBADI:\n$personalMemory")
                 val activityContext = JarvisProactiveContextStore.buildContext(this)
                 if (activityContext.isNotBlank()) contextParts.add(activityContext)
-                val whatsappContext = contextParts.joinToString("\\n\\n")
+                val whatsappContext = contextParts.joinToString("\n\n")
                 if (whatsappContext.isNotBlank()) {
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) {
@@ -1666,7 +1666,7 @@ class MainActivity : Activity() {
                 Read-only device information. No settings were changed.
             """.trimIndent()
         } catch (error: Exception) {
-            "DEVICE OVERVIEW FAILED\\n${error.javaClass.simpleName}: ${error.message ?: "No additional details"}"
+            "DEVICE OVERVIEW FAILED\n${error.javaClass.simpleName}: ${error.message ?: "No additional details"}"
         }
     }
 
