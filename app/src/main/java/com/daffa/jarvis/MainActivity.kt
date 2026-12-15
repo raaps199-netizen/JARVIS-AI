@@ -1312,6 +1312,24 @@ class MainActivity : Activity() {
                 startActivity(intent)
                 "Hasil pencarian YouTube dibuka untuk: " + query + "."
             }
+            "youtube_video" -> {
+                val rawUrl = action.optString("url").trim()
+                require(rawUrl.isNotBlank()) { "Link video YouTube belum tersedia." }
+                val uri = Uri.parse(rawUrl)
+                val host = uri.host?.lowercase().orEmpty()
+                require(uri.scheme.equals("https", true) &&
+                    host in setOf("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be")
+                ) { "Link harus berasal dari YouTube." }
+                val intent = Intent(Intent.ACTION_VIEW, uri)
+                if (packageManager.getLaunchIntentForPackage("com.google.android.youtube") != null) {
+                    intent.setPackage("com.google.android.youtube")
+                }
+                check(intent.resolveActivity(packageManager) != null) { "Tidak ada aplikasi untuk membuka video YouTube." }
+                val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+                audio.setStreamVolume(AudioManager.STREAM_MUSIC, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
+                startActivity(intent)
+                "Video YouTube dibuka dan volume media dinaikkan."
+            }
             "web_search" -> {
                 val query = action.optString("query").trim()
                 require(query.isNotBlank()) { "Kata kunci pencarian kosong." }

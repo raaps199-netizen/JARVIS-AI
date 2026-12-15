@@ -264,8 +264,9 @@ class JarvisAlarmActivity : Activity() {
                 destination.isNotBlank() -> {
                     val uri = Uri.parse(destination)
                     val target = Intent(Intent.ACTION_VIEW, uri)
+                    val host = uri.host?.lowercase().orEmpty()
                     if (packageManager.getLaunchIntentForPackage(YOUTUBE_PACKAGE) != null &&
-                        uri.host?.lowercase() in setOf("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be")
+                        host in setOf("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be")
                     ) {
                         target.setPackage(YOUTUBE_PACKAGE)
                     }
