@@ -294,7 +294,7 @@ class MainActivity : Activity() {
         }
         addOutput(
             messagingCard,
-            "Chat pribadi: Jarvis menampilkan pesan dan tombol Balas. Grup: konteks notifikasi dipantau, lalu Jarvis meminta arahan saat nama/nomor lu terdeteksi di mention. Balasan hanya terkirim setelah lu menekan Balas dan mengirim teks."
+            "Chat pribadi: Jarvis menampilkan pesan dan tombol Balas. Grup: konteks notifikasi dipantau, lalu Jarvis meminta arahan saat nama/nomor lu terdeteksi di mention. Balasan hanya terkirim setelah lu menekan Balas dan mengirim teks. Cuplikan konteks grup yang terdeteksi dikirim ke AI cloud untuk diringkas."
         )
         addDivider(messagingCard)
 
