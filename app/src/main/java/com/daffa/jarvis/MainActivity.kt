@@ -1091,6 +1091,10 @@ class MainActivity : Activity() {
             updateMessagingUi()
             return
         }
+        if (MessagingOneTimeSendParser.looksLikeOneTimeSend(message)) {
+            prepareOneTimeWhatsAppMessage(message)
+            return
+        }
         if (MessagingInstructionParser.looksLikeRuleInstruction(message)) {
             configureMessagingRule(message)
             return
@@ -1185,6 +1189,79 @@ class MainActivity : Activity() {
                         scrollConversationToBottom()
                     }
                 }
+            }
+        }
+    }
+
+    private fun prepareOneTimeWhatsAppMessage(message: String) {
+        if (cloudAiBusy) {
+            cloudAiStatus.text = "Jarvis masih memproses pesan sebelumnya."
+            return
+        }
+        if (!cloudAiEngine.hasAccessKey) {
+            cloudAiStatus.text = "Simpan Worker access key terlebih dahulu untuk menyusun pesan."
+            return
+        }
+        cloudAiBusy = true
+        cloudAiStatus.text = "Menyusun pesan satu kali untuk WhatsApp..."
+        cloudAiOutput.text = renderAiHistory(message, "Memahami penerima dan isi pesan...")
+        backgroundExecutor.execute {
+            var prepared: OneTimeWhatsAppMessage? = null
+            var error: String? = null
+            try {
+                prepared = MessagingOneTimeSendParser.parse(cloudAiEngine, message)
+            } catch (failure: Exception) {
+                error = failure.message ?: failure.javaClass.simpleName
+            }
+            runOnUiThread {
+                cloudAiBusy = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val draft = prepared
+                if (draft == null) {
+                    val reply = "Gw belum bisa memastikan penerima atau isi pesannya. Belum ada pesan yang dibuka atau dikirim." +
+                        (error?.let { " Detail: $it" } ?: "")
+                    aiHistory.add(message to reply)
+                    while (aiHistory.size > 6) aiHistory.removeAt(0)
+                    latestCloudReply = reply
+                    cloudAiOutput.text = renderAiHistory()
+                    cloudAiOutput.visibility = View.VISIBLE
+                    cloudAiStatus.text = reply
+                    return@runOnUiThread
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("Pesan WhatsApp siap")
+                    .setMessage(
+                        "Petunjuk kontak: ${draft.recipientHint}\n\nIsi pesan:\n${draft.message}\n\n" +
+                            "Jarvis akan membuka WhatsApp. Pilih kontak yang benar, periksa pesannya, lalu tekan Kirim sendiri. " +
+                            "Pesan belum dikirim."
+                    )
+                    .setNegativeButton("Batal", null)
+                    .setPositiveButton("Buka WhatsApp") { _, _ ->
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, draft.message)
+                            setPackage("com.whatsapp")
+                        }
+                        try {
+                            if (shareIntent.resolveActivity(packageManager) != null) {
+                                startActivity(shareIntent)
+                            } else {
+                                val businessIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, draft.message)
+                                    setPackage("com.whatsapp.w4b")
+                                }
+                                if (businessIntent.resolveActivity(packageManager) != null) {
+                                    startActivity(businessIntent)
+                                } else {
+                                    cloudAiStatus.text = "WhatsApp tidak ditemukan. Pesan belum dikirim."
+                                }
+                            }
+                        } catch (failure: Exception) {
+                            cloudAiStatus.text = "WhatsApp gagal dibuka: ${failure.message ?: "unknown error"}. Pesan belum dikirim."
+                        }
+                    }
+                    .show()
             }
         }
     }

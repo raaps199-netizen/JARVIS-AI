@@ -397,13 +397,18 @@ object MessagingActivityStatusStore {
 object MessagingInstructionParser {
     fun looksLikeRuleInstruction(text: String): Boolean {
         val value = text.lowercase()
-        val hasCondition = listOf("kalau", "kalo", "jika", "nanti", "setiap", "siapa pun", "siapapun")
-            .any(value::contains)
+        val futureContactEvent = Regex(
+            "(?i)\\b(?:nanti\\s+)?(?:kalau|kalo|jika)\\s+[^,.;]{1,70}\\b(?:ngechat|chat|menghubungi|mengirim pesan|kirim pesan)\\b"
+        ).containsMatchIn(value) || listOf(
+            "setiap kali", "tiap kali", "setiap ada yang", "setiap ada orang",
+            "kalau ada yang", "kalo ada yang", "jika ada yang",
+            "nanti kalau ada", "nanti kalo ada", "nanti jika ada"
+        ).any(value::contains)
         val hasChannel = listOf("whatsapp", "ngechat", "chat", "pesan")
             .any(value::contains) || Regex("\\bwa\\b").containsMatchIn(value)
         val hasAction = listOf("balas", "bales", "jawab", "bilang", "kasih tahu", "kasih tau")
             .any(value::contains)
-        return hasCondition && hasChannel && hasAction
+        return futureContactEvent && hasChannel && hasAction
     }
 
     fun parse(engine: CloudAiEngine, userInstruction: String): MessagingReplyRule? {
@@ -480,6 +485,50 @@ OWNER_INPUT_JSON: $inputJson
         } catch (_: Exception) {
             null
         }
+    }
+}
+
+data class OneTimeWhatsAppMessage(
+    val recipientHint: String,
+    val message: String
+)
+
+object MessagingOneTimeSendParser {
+    fun looksLikeOneTimeSend(text: String): Boolean {
+        val value = text.lowercase()
+        val sendVerb = listOf("kirim pesan", "kirimkan pesan", "kirim chat", "kirimkan chat")
+            .any(value::contains)
+        val channel = Regex("\\b(?:wa|whatsapp)\\b").containsMatchIn(value)
+        val destination = Regex("\\bke\\s+(?:wa|whatsapp)\\b|\\bvia\\s+(?:wa|whatsapp)\\b")
+            .containsMatchIn(value)
+        val contentMarker = listOf(" bilang ", " bilang kalau ", " bilang kalo ", " sampaikan ", " tulis ")
+            .any { value.contains(it) }
+        return sendVerb && channel && destination && contentMarker
+    }
+
+    fun parse(engine: CloudAiEngine, instruction: String): OneTimeWhatsAppMessage? {
+        val prompt = """
+You extract a one-time outgoing WhatsApp message requested by the phone owner.
+Return exactly one JSON object:
+{"recipient_hint":"contact name as spoken","message":"complete ready-to-send message"}
+
+Rules:
+- This is a one-time message to send NOW. Do NOT create an auto-reply rule.
+- Keep slash-separated names such as "celinealya/celine" together as one recipient hint because they may be aliases for one contact. Do not split them into multiple recipients.
+- Turn the owner's intended content into a natural, concise message.
+- Convert first-person owner wording to transparent third-person wording when needed. Example: "bilang kalo gw mau tidur" becomes "Daffa mau tidur sekarang."
+- Do not add reasons, promises, or details not supplied by the owner.
+- If recipient or message content is unclear, return empty strings.
+OWNER REQUEST:
+$instruction
+""".trimIndent()
+        val raw = engine.generate(prompt, emptyList())
+        val json = MessagingInstructionParser.extractJson(raw) ?: return null
+        val recipient = json.optString("recipient_hint").trim().take(120)
+        val message = json.optString("message").trim().take(500)
+        if (recipient.isBlank() || message.isBlank()) return null
+        if (Regex("(?i)^(bilang|sampaikan|tolong kirim|balas dengan)\\b").containsMatchIn(message)) return null
+        return OneTimeWhatsAppMessage(recipient, message)
     }
 }
 
@@ -1159,9 +1208,14 @@ Rules:
         message: String,
         rule: MessagingReplyRule
     ) {
+        if (isLowSignalReaction(message)) {
+            markHandled(sbn, sender, message)
+            MessagingReplyDiagnostics.record(this, "Balasan dilewati • reaksi singkat tidak perlu dibalas", sender)
+            return
+        }
+        val recentExchanges = MessagingConversationMemory.recentExchanges(this, sender)
         val decision = try {
             MessagingReplyDiagnostics.record(this, "AI membaca pesan masuk", sender)
-            val recentExchanges = MessagingConversationMemory.recentExchanges(this, sender)
             val incomingJson = JSONObject()
                 .put("sender", sender)
                 .put("latest_message", message)
@@ -1188,6 +1242,9 @@ $incomingJson
 Rules:
 - Respond to latest_message specifically. Do not send the same canned sentence for every incoming message.
 - Adapt the wording to what the sender actually said: greet greetings, acknowledge acknowledgements, answer a clear question when permitted, and ask a brief clarification when needed.
+- Do NOT repeatedly start replies with "Daffa bilang", "Daffa mengatakan", or similar report-style templates. Speak naturally as Jarvis, for example "Daffa mau tidur sekarang" only when that status is relevant.
+- If the sender sends a short reaction, insult, or meaningless fragment without a real question or useful request, choose "skip". Do not argue, mirror insults, or keep the conversation alive with filler.
+- If the status has already been communicated and the newest message does not ask anything meaningful, choose "skip" rather than restating the status.
 - Use recent_exchanges to understand follow-ups and avoid repeating the previous reply unnecessarily.
 - Preserve the owner's intent and facts. The sample reply expresses the core meaning, but rephrase it naturally for the current message.
 - When ACTIVITY STATUS MODE is active, naturally include the owner's stated activity in the first useful reply to that sender. Do not repeat the same status on every follow-up if recent_exchanges show it was already communicated.
@@ -1210,9 +1267,17 @@ Rules:
             val json = MessagingInstructionParser.extractJson(raw)
             val status = json?.optString("decision")?.trim()?.lowercase()
             val reply = json?.optString("reply")?.trim().orEmpty().take(500)
+            val normalizedReply = normalizeReplyForComparison(reply)
+            val repeatedReply = (0 until recentExchanges.length()).any { index ->
+                val previous = recentExchanges.optJSONObject(index)?.optString("reply").orEmpty()
+                normalizedReply.isNotBlank() &&
+                    normalizedReply == normalizeReplyForComparison(previous)
+            }
             when {
-                status == "answer" && reply.isNotBlank() ->
+                status == "answer" && reply.isNotBlank() && !repeatedReply ->
                     ReplyDecision(answer = reply, unknown = false)
+                status == "answer" && repeatedReply ->
+                    ReplyDecision(answer = "", unknown = false, skip = true)
                 status == "skip" ->
                     ReplyDecision(answer = "", unknown = false, skip = true)
                 else ->
@@ -1258,6 +1323,24 @@ Rules:
             )
         }
     }
+
+    private fun isLowSignalReaction(message: String): Boolean {
+        val normalized = message.lowercase()
+            .replace(Regex("[^\\p{L}\\p{N}\\s?]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (normalized.isBlank() || normalized.contains("?")) return false
+        val tokens = normalized.split(" ").filter { it.isNotBlank() }
+        if (tokens.size != 1 || normalized.length > 10) return false
+        val questionWords = setOf("apa", "siapa", "kapan", "dimana", "kenapa", "mengapa", "gimana", "bagaimana", "kok")
+        return tokens.first() !in questionWords
+    }
+
+    private fun normalizeReplyForComparison(value: String): String =
+        value.lowercase()
+            .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
 
     private fun extractNotificationMessages(extras: Bundle): List<String> {
         val result = mutableListOf<String>()
