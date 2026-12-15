@@ -84,6 +84,24 @@ object MessagingReplyRuleStore {
         value.lowercase().filter { it.isLetterOrDigit() }
 }
 
+object MessagingReplyDiagnostics {
+    private const val PREFS = "jarvis_messaging_diagnostics"
+    private const val KEY = "latest"
+
+    fun record(context: android.content.Context, stage: String, detail: String = "") {
+        val value = if (detail.isBlank()) stage else stage + " • " + detail.take(240)
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+            .edit().putString(KEY, value).putLong("time", System.currentTimeMillis()).apply()
+    }
+
+    fun latest(context: android.content.Context): String {
+        val prefs = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+        val value = prefs.getString(KEY, null) ?: return "Belum ada event WhatsApp yang diterima Jarvis."
+        val age = ((System.currentTimeMillis() - prefs.getLong("time", 0L)).coerceAtLeast(0L) / 1000L)
+        return value + " • " + age + " detik lalu"
+    }
+}
+
 object MessagingInstructionParser {
     fun looksLikeRuleInstruction(text: String): Boolean {
         val value = text.lowercase()
@@ -139,14 +157,17 @@ class JarvisMessagingListenerService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (!MessagingReplyRuleStore.isEnabled(this)) return
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) return
         if (sbn.packageName !in SUPPORTED_PACKAGES) return
         if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
 
-        val extras = sbn.notification.extras ?: return
-        if (extras.getBoolean("android.isGroupConversation", false)) return
+        val extras = sbn.notification.extras ?: run {
+            MessagingReplyDiagnostics.record(this, "Notifikasi tanpa extras")
+            return
+        }
+        if (extras.getBoolean("android.isGroupConversation", false)) {
+            MessagingReplyDiagnostics.record(this, "Chat grup dilewati")
+            return
+        }
 
         val sender = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         if (sender.isBlank() || sender.equals("WhatsApp", true) ||
@@ -157,11 +178,25 @@ class JarvisMessagingListenerService : NotificationListenerService() {
             ?.takeIf { it.isNotBlank() }
             ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim()
                 ?.takeIf { it.isNotBlank() }
-            ?: return
+            ?: run {
+                MessagingReplyDiagnostics.record(this, "Pesan kosong di notifikasi", sender)
+                return
+            }
 
-        val rule = MessagingReplyRuleStore.find(this, sender) ?: return
-        if (isDuplicate(sbn, sender, message)) return
+        val rule = MessagingReplyRuleStore.find(this, sender) ?: run {
+            MessagingReplyDiagnostics.record(
+                this,
+                "Tidak ada aturan cocok",
+                "Pengirim: " + sender + " • Aturan: " + MessagingReplyRuleStore.all(this).joinToString { it.target }
+            )
+            return
+        }
+        if (wasHandled(sbn, sender, message)) {
+            MessagingReplyDiagnostics.record(this, "Pesan duplikat dilewati", sender)
+            return
+        }
 
+        MessagingReplyDiagnostics.record(this, "Pesan diterima", sender + ": " + message.take(100))
         worker.execute { handleIncoming(sbn, sender, message, rule) }
     }
 
@@ -172,6 +207,7 @@ class JarvisMessagingListenerService : NotificationListenerService() {
         rule: MessagingReplyRule
     ) {
         val decision = try {
+            MessagingReplyDiagnostics.record(this, "Meminta jawaban AI", sender)
             val ruleInstruction = rule.instruction
             val incomingJson = JSONObject()
                 .put("sender", sender)
@@ -209,6 +245,7 @@ Rules:
                 ReplyDecision(UNKNOWN_REPLY, unknown = true)
             }
         } catch (error: Exception) {
+            MessagingReplyDiagnostics.record(this, "AI gagal", error.message ?: error.javaClass.simpleName)
             notifyOwner(
                 "Jarvis belum bisa membalas $sender",
                 error.message ?: "AI cloud tidak tersedia. Pesan belum dibalas."
@@ -217,13 +254,17 @@ Rules:
         }
 
         try {
+            MessagingReplyDiagnostics.record(this, "Jawaban AI siap", decision.answer)
             if (!sendNotificationReply(sbn, decision.answer)) {
+                MessagingReplyDiagnostics.record(this, "Tidak ada aksi balas cepat", sender)
                 notifyOwner(
                     "Balasan ke $sender tidak terkirim",
                     "Notifikasi WhatsApp tidak menyediakan tombol balas cepat. Pesan belum terkirim."
                 )
                 return
             }
+            markHandled(sbn, sender, message)
+            MessagingReplyDiagnostics.record(this, "Balasan berhasil dikirim", sender)
             if (decision.unknown) {
                 val ownerMessage = "$sender bertanya: " + message.take(180) + ". Jarvis sudah bilang belum tahu."
                 notifyOwner("Jarvis perlu bantuan lu", ownerMessage)
@@ -256,7 +297,7 @@ Rules:
         return true
     }
 
-    private fun isDuplicate(
+    private fun wasHandled(
         sbn: StatusBarNotification,
         sender: String,
         message: String
@@ -271,15 +312,18 @@ Rules:
         } catch (_: Exception) {
             null
         }
-        if (previous?.optString("fingerprint") == fingerprint &&
+        return previous?.optString("fingerprint") == fingerprint &&
             now - (previous?.optLong("time") ?: 0L) < DEDUPE_WINDOW_MS
-        ) return true
+    }
 
+    private fun markHandled(sbn: StatusBarNotification, sender: String, message: String) {
+        val preferences = getSharedPreferences(DEDUPE_PREFS, MODE_PRIVATE)
+        val conversationKey = "conversation_" + sha256(sbn.key)
+        val fingerprint = sha256(sender + "|" + message)
         preferences.edit().putString(
             conversationKey,
-            JSONObject().put("fingerprint", fingerprint).put("time", now).toString()
+            JSONObject().put("fingerprint", fingerprint).put("time", System.currentTimeMillis()).toString()
         ).apply()
-        return false
     }
 
     private fun notifyOwner(title: String, message: String) {
