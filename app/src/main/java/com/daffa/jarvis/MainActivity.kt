@@ -6,6 +6,7 @@ import android.app.ActivityManager
 import android.app.role.RoleManager
 import android.content.Intent
 import android.content.IntentFilter
+import android.provider.Settings
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -49,6 +50,10 @@ class MainActivity : Activity() {
     private lateinit var cloudAiInput: EditText
     private lateinit var cloudKeyInput: EditText
     private lateinit var cloudAiEngine: CloudAiEngine
+    private lateinit var messagingAutoReplyStatus: TextView
+    private lateinit var messagingRulesOutput: TextView
+    private lateinit var messagingAutoReplyToggle: Button
+    private val autoReplyNotificationRequestCode = 1006
     private var cloudAiBusy = false
     private val aiHistory = mutableListOf<Pair<String, String>>()
     private var latestCloudReply = ""
@@ -94,6 +99,7 @@ class MainActivity : Activity() {
         super.onResume()
         refreshShizukuStatus()
         updateWakeWordUi()
+        updateMessagingUi()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -184,6 +190,29 @@ class MainActivity : Activity() {
             if (latestCloudReply.isNotBlank()) speakWithFishAudio(latestCloudReply)
         }
         content.addView(chatCard, sectionParams())
+
+        val messagingCard = makeCard()
+        addCardHeading(
+            messagingCard,
+            "WhatsApp auto-reply",
+            "Jarvis bisa membalas pesan masuk sesuai aturan yang lu berikan."
+        )
+        messagingAutoReplyStatus = addOutput(messagingCard, "Memeriksa izin notifikasi...")
+        messagingRulesOutput = addOutput(messagingCard, "Belum ada aturan balasan otomatis.")
+        addButton(messagingCard, "Atur akses notifikasi Android") { openNotificationAccessSettings() }
+        messagingAutoReplyToggle = addButton(messagingCard, "Aktifkan auto-reply") {
+            toggleMessagingAutoReply()
+        }
+        addButton(messagingCard, "Hapus semua aturan") {
+            MessagingReplyRuleStore.clear(this)
+            updateMessagingUi()
+            messagingAutoReplyStatus.text = "Semua aturan balasan otomatis sudah dihapus."
+        }
+        addOutput(
+            messagingCard,
+            "Saat aktif, Jarvis membaca isi notifikasi WhatsApp pribadi dan mengirim teks pesan ke Worker AI lu untuk menyusun balasan. Chat grup dan aplikasi lain belum diproses."
+        )
+        content.addView(messagingCard, sectionParams())
 
         val screenCard = makeCard()
         addCardHeading(screenCard, "Kontrol layar", "Baca teks layar dan jalankan perintah navigasi setelah izin diaktifkan.")
@@ -427,6 +456,13 @@ class MainActivity : Activity() {
             } else {
                 wakeWordStatus.text = "Jarvis belum dipilih sebagai Default Assistant."
             }
+        } else if (requestCode == autoReplyNotificationRequestCode) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            if (granted && hasNotificationListenerAccess()) {
+                MessagingReplyRuleStore.setEnabled(this, true)
+            }
+            updateMessagingUi()
         }
     }
 
@@ -551,6 +587,24 @@ class MainActivity : Activity() {
             cloudAiStatus.text = "Pesan terlalu panjang. Batasi maksimal 8.000 karakter."
             return
         }
+        val lowerMessage = message.lowercase()
+        if ((lowerMessage.contains("matikan") || lowerMessage.contains("nonaktifkan") || lowerMessage.contains("stop")) &&
+            (lowerMessage.contains("auto-reply") || lowerMessage.contains("auto reply") || lowerMessage.contains("balasan otomatis"))
+        ) {
+            MessagingReplyRuleStore.setEnabled(this, false)
+            val reply = "Siap. Balasan otomatis Jarvis dimatikan."
+            aiHistory.add(message to reply)
+            latestCloudReply = reply
+            cloudAiOutput.text = renderAiHistory()
+            cloudAiOutput.visibility = View.VISIBLE
+            cloudAiStatus.text = reply
+            updateMessagingUi()
+            return
+        }
+        if (MessagingInstructionParser.looksLikeRuleInstruction(message)) {
+            configureMessagingRule(message)
+            return
+        }
         if (cloudAiBusy) {
             cloudAiStatus.text = "Jarvis masih memproses pesan sebelumnya."
             return
@@ -602,6 +656,132 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun configureMessagingRule(message: String) {
+        if (cloudAiBusy) {
+            cloudAiStatus.text = "Jarvis masih memproses pesan sebelumnya."
+            return
+        }
+        if (!cloudAiEngine.hasAccessKey) {
+            cloudAiStatus.text = "Simpan Worker access key terlebih dahulu untuk memahami aturan auto-reply."
+            return
+        }
+
+        cloudAiBusy = true
+        cloudAiStatus.text = "Memahami aturan pesan otomatis..."
+        cloudAiOutput.text = renderAiHistory(message, "Sedang mengatur aturan auto-reply...")
+        scrollConversationToBottom()
+
+        backgroundExecutor.execute {
+            var rule: MessagingReplyRule? = null
+            var error: String? = null
+            try {
+                rule = MessagingInstructionParser.parse(cloudAiEngine, message)
+            } catch (failure: Exception) {
+                error = failure.message ?: failure.javaClass.simpleName
+            }
+            runOnUiThread {
+                cloudAiBusy = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val configuredRule = rule
+                if (configuredRule != null) {
+                    MessagingReplyRuleStore.save(this, configuredRule)
+                    val targetLabel = if (configuredRule.target == "*") "semua kontak WhatsApp pribadi" else configuredRule.target
+                    val reply = "Siap. Aturan untuk $targetLabel sudah disimpan. Jarvis akan membalas sesuai instruksi dan memberi tahu lu kalau dia belum tahu jawabannya."
+                    aiHistory.add(message to reply)
+                    while (aiHistory.size > 6) aiHistory.removeAt(0)
+                    latestCloudReply = reply
+                    cloudAiOutput.text = renderAiHistory()
+                    cloudAiOutput.visibility = View.VISIBLE
+                    cloudAiStatus.text = "Aturan auto-reply berhasil disimpan."
+                    updateMessagingUi()
+                    scrollConversationToBottom()
+                } else {
+                    val reply = "Gw belum bisa memastikan siapa target pesan atau aturan balasannya. Coba sebutkan nama kontaknya atau bilang dengan jelas kalau aturannya berlaku untuk siapa pun."
+                    aiHistory.add(message to reply)
+                    while (aiHistory.size > 6) aiHistory.removeAt(0)
+                    latestCloudReply = reply
+                    cloudAiOutput.text = renderAiHistory()
+                    cloudAiOutput.visibility = View.VISIBLE
+                    cloudAiStatus.text = "Aturan belum disimpan: " + (error ?: "instruksi belum jelas")
+                    scrollConversationToBottom()
+                }
+            }
+        }
+    }
+
+    private fun hasNotificationListenerAccess(): Boolean {
+        val enabledListeners = Settings.Secure.getString(
+            contentResolver,
+            "enabled_notification_listeners"
+        ).orEmpty()
+        return enabledListeners.split(':').any { value ->
+            android.content.ComponentName.unflattenFromString(value)?.packageName == packageName
+        }
+    }
+
+    private fun openNotificationAccessSettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        } catch (_: Exception) {
+            messagingAutoReplyStatus.text = "Pengaturan akses notifikasi tidak tersedia di perangkat ini."
+        }
+    }
+
+    private fun toggleMessagingAutoReply() {
+        if (MessagingReplyRuleStore.all(this).isEmpty()) {
+            messagingAutoReplyStatus.text = "Belum ada aturan. Tulis instruksi auto-reply di chat Jarvis terlebih dahulu."
+            return
+        }
+        if (MessagingReplyRuleStore.isEnabled(this)) {
+            MessagingReplyRuleStore.setEnabled(this, false)
+            updateMessagingUi()
+            return
+        }
+        if (!hasNotificationListenerAccess()) {
+            messagingAutoReplyStatus.text = "Aktifkan akses notifikasi Jarvis di Pengaturan Android dulu."
+            openNotificationAccessSettings()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                autoReplyNotificationRequestCode
+            )
+            return
+        }
+        MessagingReplyRuleStore.setEnabled(this, true)
+        updateMessagingUi()
+    }
+
+    private fun updateMessagingUi() {
+        if (!::messagingAutoReplyStatus.isInitialized) return
+        val rules = MessagingReplyRuleStore.all(this)
+        val hasAccess = hasNotificationListenerAccess()
+        val enabled = MessagingReplyRuleStore.isEnabled(this)
+        val notificationPermission = Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+        messagingAutoReplyStatus.text = when {
+            rules.isEmpty() -> "Belum ada aturan auto-reply."
+            !hasAccess -> "Aturan tersimpan, tetapi akses notifikasi Jarvis belum diaktifkan."
+            !notificationPermission -> "Izin notifikasi aplikasi belum diberikan."
+            enabled -> "AUTO-REPLY AKTIF • WhatsApp pribadi dipantau melalui notifikasi."
+            else -> "AUTO-REPLY MATI • Aturan tersimpan dan siap diaktifkan."
+        }
+        messagingRulesOutput.text = if (rules.isEmpty()) {
+            "Belum ada aturan balasan otomatis."
+        } else {
+            rules.joinToString("\n\n") { item ->
+                val target = if (item.target == "*") "Semua kontak" else item.target
+                val instruction = item.instruction
+                "$target:\n$instruction"
+            }
+        }
+        messagingAutoReplyToggle.text = if (enabled) "Matikan auto-reply" else "Aktifkan auto-reply"
     }
 
     private fun scrollConversationToBottom() {
