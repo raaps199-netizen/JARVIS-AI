@@ -649,7 +649,8 @@ class JarvisMessagingListenerService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val autoReplyEnabled = MessagingReplyRuleStore.isEnabled(this)
         val relaxModeEnabled = SmartCallEscalationStore.isRelaxModeEnabled(this)
-        if (!autoReplyEnabled && !relaxModeEnabled) return
+        val historyEnabled = MessagingChatHistoryStore.isEnabled(this)
+        if (!autoReplyEnabled && !relaxModeEnabled && !historyEnabled) return
         if (sbn.packageName !in SUPPORTED_PACKAGES) return
         if (isIncomingCallNotification(sbn)) {
             val callResult = SmartCallRingVolume.onIncomingCall(this)
@@ -687,6 +688,22 @@ class JarvisMessagingListenerService : NotificationListenerService() {
                 MessagingReplyDiagnostics.record(this, "Pesan kosong di notifikasi", sender)
                 return
             }
+
+        if (historyEnabled) {
+            val saved = MessagingChatHistoryStore.recordIncoming(
+                this,
+                sender,
+                message,
+                sbn.key,
+                sbn.postTime
+            )
+            if (saved) {
+                MessagingReplyDiagnostics.record(this, "Pesan diarsipkan lokal", sender)
+            }
+        }
+
+        // History capture is independent from auto-reply and Smart Call.
+        if (!autoReplyEnabled && !relaxModeEnabled) return
 
         if (wasHandled(sbn, sender, message)) {
             MessagingReplyDiagnostics.record(this, "Pesan duplikat dilewati", sender)
@@ -980,6 +997,13 @@ Rules:
         val fillInIntent = Intent()
         RemoteInput.addResultsToIntent(inputs, fillInIntent, results)
         action.actionIntent.send(this, 0, fillInIntent)
+        if (MessagingChatHistoryStore.isEnabled(this)) {
+            val sender = sbn.notification.extras
+                ?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+            if (sender.isNotBlank()) {
+                MessagingChatHistoryStore.recordOutgoing(this, sender, text)
+            }
+        }
         if (isCallInvitation(text)) {
             val volumeResult = SmartCallRingVolume.startInviteWindow(this)
             if (volumeResult.success) {
