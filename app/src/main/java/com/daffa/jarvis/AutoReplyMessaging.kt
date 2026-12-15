@@ -89,8 +89,8 @@ object MessagingInstructionParser {
         val value = text.lowercase()
         val hasCondition = listOf("kalau", "kalo", "jika", "nanti", "setiap", "siapa pun", "siapapun")
             .any(value::contains)
-        val hasChannel = listOf("whatsapp", "wa", "ngechat", "chat", "pesan")
-            .any(value::contains)
+        val hasChannel = listOf("whatsapp", "ngechat", "chat", "pesan")
+            .any(value::contains) || Regex("\\bwa\\b").containsMatchIn(value)
         val hasAction = listOf("balas", "bales", "jawab", "bilang", "kasih tahu")
             .any(value::contains)
         return hasCondition && hasChannel && hasAction
