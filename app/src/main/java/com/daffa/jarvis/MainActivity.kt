@@ -55,6 +55,7 @@ class MainActivity : Activity() {
     private lateinit var messagingDiagnosticsOutput: TextView
     private lateinit var messagingHistoryStatus: TextView
     private lateinit var messagingHistoryToggle: Button
+    private lateinit var messagingActivityStatus: TextView
     private lateinit var smartCallModeStatus: TextView
     private lateinit var dashboardScroll: ScrollView
     private lateinit var pageContainer: LinearLayout
@@ -279,6 +280,17 @@ class MainActivity : Activity() {
         )
         addDivider(messagingCard)
 
+        addCardHeading(messagingCard, "Status aktivitas", "Kasih tahu Jarvis aktivitas lu dan biarkan AI menjawab chat pribadi sesuai konteks.")
+        messagingActivityStatus = addOutput(messagingCard, "STATUS AKTIVITAS MATI • Belum ada aktivitas yang dibagikan.")
+        addButton(messagingCard, "Selesai / matikan status aktivitas") {
+            stopMessagingActivityStatus()
+        }
+        addOutput(
+            messagingCard,
+            "Contoh: \"Gw mau ngedit, kalau ada yang WA balas dan kasih tahu gw lagi ngedit, kecuali grup.\" Status tetap aktif sampai lu bilang selesai atau mengganti aktivitas."
+        )
+        addDivider(messagingCard)
+
         addCardHeading(messagingCard, "Auto-reply", "Balasan otomatis sesuai aturan yang lu buat.")
         messagingRulesOutput = addOutput(messagingCard, "Belum ada aturan balasan otomatis.")
         messagingAutoReplyToggle = addButton(messagingCard, "Aktifkan auto-reply") {
@@ -286,8 +298,9 @@ class MainActivity : Activity() {
         }
         addButton(messagingCard, "Hapus semua aturan") {
             MessagingReplyRuleStore.clear(this)
+            MessagingActivityStatusStore.clear(this)
             updateMessagingUi()
-            messagingAutoReplyStatus.text = "Semua aturan balasan otomatis sudah dihapus."
+            messagingAutoReplyStatus.text = "Semua aturan balasan otomatis dan status aktivitas sudah dihapus."
         }
         addOutput(messagingCard, "Isi pesan yang tertangkap diproses AI untuk menyusun balasan sesuai aturan.")
         addDivider(messagingCard)
@@ -825,6 +838,10 @@ class MainActivity : Activity() {
             cloudAiStatus.text = reply
             return
         }
+        if (MessagingActivityStatusStore.isStopCommand(this, message)) {
+            stopMessagingActivityStatus()
+            return
+        }
         if ((lowerMessage.contains("matikan") || lowerMessage.contains("nonaktifkan") || lowerMessage.contains("stop")) &&
             (lowerMessage.contains("auto-reply") || lowerMessage.contains("auto reply") || lowerMessage.contains("balasan otomatis"))
         ) {
@@ -931,6 +948,12 @@ class MainActivity : Activity() {
     }
 
     private fun configureMessagingRule(message: String) {
+        val activityRequest = MessagingActivityStatusStore.looksLikeActivationRequest(message)
+        if (activityRequest && !hasNotificationListenerAccess()) {
+            cloudAiStatus.text = "Aktifkan akses notifikasi Jarvis dulu agar status aktivitas bisa dipakai untuk membalas chat."
+            openNotificationAccessSettings()
+            return
+        }
         if (cloudAiBusy) {
             cloudAiStatus.text = "Jarvis masih memproses pesan sebelumnya."
             return
@@ -958,10 +981,18 @@ class MainActivity : Activity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 val configuredRule = rule
                 if (configuredRule != null) {
-                    MessagingReplyRuleStore.save(this, configuredRule)
-                    val targetLabel = if (configuredRule.target == "*") "semua kontak WhatsApp pribadi" else configuredRule.target.replace(" | ", " dan ")
-                    val outgoingReply = configuredRule.replyText ?: configuredRule.instruction
-                    val reply = "Siap. Aturan untuk $targetLabel sudah disimpan. Setiap ada pesan baru, AI Jarvis akan membaca isi notifikasi dan menyusun balasan sesuai konteks. Arah balasannya: \"$outgoingReply\""
+                    val reply: String
+                    if (activityRequest) {
+                        val allContactsRule = configuredRule.copy(target = "*")
+                        MessagingActivityStatusStore.activate(this, allContactsRule)
+                        MessagingReplyRuleStore.setEnabled(this, true)
+                        reply = "Siap. Status aktivitas lu sudah aktif untuk chat pribadi. AI Jarvis akan membaca isi pesan dan riwayat percakapan, lalu menyusun balasan natural yang memberi tahu aktivitas lu tanpa mengulang template terus. Chat grup tetap dilewati. Status akan berhenti saat lu bilang selesai atau memberi aktivitas baru."
+                    } else {
+                        MessagingReplyRuleStore.save(this, configuredRule)
+                        val targetLabel = if (configuredRule.target == "*") "semua kontak WhatsApp pribadi" else configuredRule.target.replace(" | ", " dan ")
+                        val outgoingReply = configuredRule.replyText ?: configuredRule.instruction
+                        reply = "Siap. Aturan untuk $targetLabel sudah disimpan. Setiap ada pesan baru, AI Jarvis akan membaca isi notifikasi dan menyusun balasan sesuai konteks. Arah balasannya: \"$outgoingReply\""
+                    }
                     aiHistory.add(message to reply)
                     while (aiHistory.size > 6) aiHistory.removeAt(0)
                     latestCloudReply = reply
@@ -1025,8 +1056,8 @@ class MainActivity : Activity() {
     }
 
     private fun toggleMessagingAutoReply() {
-        if (MessagingReplyRuleStore.all(this).isEmpty()) {
-            messagingAutoReplyStatus.text = "Belum ada aturan. Tulis instruksi auto-reply di chat Jarvis terlebih dahulu."
+        if (MessagingReplyRuleStore.all(this).isEmpty() && !MessagingActivityStatusStore.isActive(this)) {
+            messagingAutoReplyStatus.text = "Belum ada aturan atau status aktivitas. Tulis instruksi auto-reply di chat Jarvis terlebih dahulu."
             return
         }
         if (!hasNotificationListenerAccess()) {
@@ -1043,14 +1074,18 @@ class MainActivity : Activity() {
         val rules = MessagingReplyRuleStore.all(this)
         val hasAccess = hasNotificationListenerAccess()
         val enabled = MessagingReplyRuleStore.isEnabled(this)
+        val activityActive = MessagingActivityStatusStore.isActive(this)
         messagingAutoReplyStatus.text = when {
-            rules.isEmpty() -> "Belum ada aturan auto-reply."
-            !hasAccess -> "Aturan tersimpan, tetapi akses notifikasi Jarvis belum diaktifkan."
+            !hasAccess && (enabled || activityActive) -> "Akses notifikasi Jarvis perlu diaktifkan kembali."
+            activityActive && enabled -> "AUTO-REPLY AKTIF • AI membalas sesuai status aktivitas lu dan konteks chat pribadi."
+            rules.isEmpty() && !activityActive -> "Belum ada aturan auto-reply."
             enabled -> "AUTO-REPLY AKTIF • WhatsApp pribadi dipantau melalui notifikasi."
             else -> "AUTO-REPLY MATI • Aturan tersimpan dan siap diaktifkan."
         }
+        messagingActivityStatus.text = MessagingActivityStatusStore.statusLabel(this)
         messagingRulesOutput.text = if (rules.isEmpty()) {
-            "Belum ada aturan balasan otomatis."
+            if (activityActive) "AI memakai status aktivitas aktif sebagai konteks balasan."
+            else "Belum ada aturan balasan otomatis."
         } else {
             rules.joinToString("\n\n") { item ->
                 val target = if (item.target == "*") "Semua kontak" else item.target
@@ -1083,6 +1118,27 @@ class MainActivity : Activity() {
             else -> "MODE SANTAI MATI • Fitur Smart Call tidak berjalan."
         }
         smartCallModeToggle.text = if (relaxMode) "Matikan Mode Santai" else "Aktifkan Mode Santai"
+    }
+
+    private fun stopMessagingActivityStatus() {
+        val stopped = MessagingActivityStatusStore.clear(this)
+        if (MessagingReplyRuleStore.all(this).isEmpty()) {
+            MessagingReplyRuleStore.setEnabled(this, false)
+        }
+        updateMessagingUi()
+        val reply = if (stopped) {
+            "Status aktivitas dimatikan. Jarvis tidak akan lagi menyebut aktivitas sebelumnya saat membalas chat."
+        } else {
+            "Tidak ada status aktivitas yang sedang aktif."
+        }
+        if (::cloudAiOutput.isInitialized) {
+            aiHistory.add("Matikan status aktivitas" to reply)
+            while (aiHistory.size > 6) aiHistory.removeAt(0)
+            latestCloudReply = reply
+            cloudAiOutput.text = renderAiHistory()
+            cloudAiOutput.visibility = View.VISIBLE
+            cloudAiStatus.text = reply
+        }
     }
 
     private fun scrollConversationToBottom() {
