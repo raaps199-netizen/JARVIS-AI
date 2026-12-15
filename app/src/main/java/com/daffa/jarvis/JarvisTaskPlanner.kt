@@ -34,8 +34,12 @@ object JarvisTaskPlanner {
             - Preserve quoted message wording exactly and set verbatim=true.
             - A one-time message is not an auto-reply rule.
             - If the user supplies a YouTube video URL, use youtube_video and preserve the full URL; do not replace it with a search query.
+            - If the user asks to play Rick Roll/Rickroll, use youtube_video with https://www.youtube.com/watch?v=dQw4w9WgXcQ, not youtube_search.
             - For a YouTube video alarm, include youtube_video with the exact supplied URL and set stream=music percent=100 unless the user specifies another media volume.
             - For an alarm/wake-up routine, set stream=alarm for alarm volume; use stream=music for YouTube playback volume.
+            
+            - Relative durations such as 'dalam 30 detik', '30 detik lagi', 'dalam 2 menit', or '1 jam lagi' are explicit times. Add the exact duration to Current local date/time and retain its UTC offset. Never ask for a day/hour when a numeric relative duration is present.
+            - For an alarm request containing a YouTube URL, create schedule_routine with youtube_video preserving the entire URL and set_volume stream=music percent=100.
             - Scheduled tasks require an explicit future datetime with the local UTC offset above. Resolve relative dates from the current time. Never guess a missing time.
             - A fully powered-off phone cannot be powered on by this app. A locked phone may still require authentication; never request, store, or type the user PIN.
             - Do not invent installed apps, contacts, permissions, or capabilities.

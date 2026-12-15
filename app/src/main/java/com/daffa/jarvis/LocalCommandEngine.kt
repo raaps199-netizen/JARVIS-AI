@@ -65,8 +65,21 @@ object LocalCommandEngine {
             }
         }
 
-        val calendarRequest = parseCalendarRequest(message)
-        if (calendarRequest != null) return calendarRequest
+        // Alarm/routine requests belong to the central planner, not the calendar parser.
+        val lowerOriginal = message.lowercase(Locale.ROOT)
+        val isAlarmOrRoutine = listOf(
+            "alarm", "bangunin", "bangunkan", "rutinitas", "routine", "putar youtube",
+            "putarkan youtube", "youtube ini", "link youtube"
+        ).any(lowerOriginal::contains) &&
+            listOf("jadwalkan", "jadwalin", "atur", "buat", "setel", "pasang", "nanti")
+                .any(lowerOriginal::contains)
+        val hasRelativeDuration = Regex(
+            "(?i)\\b(?:dalam|setelah|lagi)\\s+\\d+\\s*(?:detik|menit|mnt|jam|hours?|minutes?|seconds?)\\b"
+        ).containsMatchIn(lowerOriginal)
+        if (!isAlarmOrRoutine && !hasRelativeDuration) {
+            val calendarRequest = parseCalendarRequest(message)
+            if (calendarRequest != null) return calendarRequest
+        }
 
         if (normalized in listOf("halo", "hai", "hello", "hi", "pagi", "selamat pagi", "selamat siang", "selamat malam")) {
             return LocalCommandResult("Halo. Jarvis siap membantu dengan perintah perangkat yang tersedia.")
