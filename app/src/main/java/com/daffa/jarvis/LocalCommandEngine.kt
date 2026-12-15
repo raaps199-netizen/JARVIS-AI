@@ -72,9 +72,20 @@ object LocalCommandEngine {
             return LocalCommandResult("Halo. Jarvis siap membantu dengan perintah perangkat yang tersedia.")
         }
 
-        if (normalized.contains("bantuan") || normalized == "help" ||
-            normalized.contains("apa yang bisa") || normalized.contains("fitur jarvis")
-        ) {
+        val asksCapabilities = listOf(
+            "fitur apa", "fitur jarvis", "fitur yang dimiliki", "fitur lu", "fitur kamu",
+            "kemampuan", "skill", "skills", "kamu bisa apa", "lu bisa apa",
+            "apa yang bisa", "apa saja yang bisa", "apa aja yang bisa",
+            "kapasitas jarvis", "what can you do"
+        ).any { normalized.contains(it) }
+        if (asksCapabilities) {
+            return LocalCommandResult(
+                "Gue periksa profil kemampuan dan status operasional yang benar-benar tersedia di perangkat.",
+                actionType = "self_awareness"
+            )
+        }
+
+        if (normalized.contains("bantuan") || normalized == "help") {
             return LocalCommandResult(
                 "Perintah yang tersedia:\\n• Buka aplikasi, misalnya 'Buka WhatsApp'\\n• Baca status perangkat, misalnya 'Cek baterai dan penyimpanan'\\n• Ucapkan 'Bantuan' untuk melihat daftar ini."
             )

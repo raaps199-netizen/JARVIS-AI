@@ -73,6 +73,7 @@ class MainActivity : Activity() {
     private lateinit var contextAwarenessToggle: Button
     private lateinit var contextGoalInput: EditText
     private lateinit var memoryStatus: TextView
+    private lateinit var selfAwarenessStatus: TextView
     private lateinit var memoryInput: EditText
     private val personalMemoryAttachmentRequestCode = 1008
     private val autoReplyNotificationRequestCode = 1006
@@ -362,6 +363,22 @@ class MainActivity : Activity() {
             "Lampiran disimpan sebagai referensi lokal beserta keterangan yang lu tulis. Di versi ini AI memakai catatan dan metadata lampiran; pemahaman isi gambar/audio secara otomatis memerlukan integrasi vision/audio cloud yang terpisah."
         )
         assistantPage.addView(memoryCard, sectionParams())
+
+        val selfAwarenessCard = makeCard()
+        addCardHeading(
+            selfAwarenessCard,
+            "Self-awareness operasional",
+            "Profil kemampuan dan kondisi Jarvis yang dibaca langsung dari APK."
+        )
+        selfAwarenessStatus = addOutput(selfAwarenessCard, JarvisSelfAwareness.buildDashboardSummary(this))
+        addButton(selfAwarenessCard, "Perbarui profil kemampuan") {
+            selfAwarenessStatus.text = JarvisSelfAwareness.buildDashboardSummary(this)
+        }
+        addOutput(
+            selfAwarenessCard,
+            "Profil ini memuat status fitur, izin, dan metadata perangkat. Profil tidak membaca isi chat, layar, atau catatan pribadi."
+        )
+        assistantPage.addView(selfAwarenessCard, sectionParams())
 
         // Divisi 2: WhatsApp.
         val whatsappPage = createSectionPage("whatsapp", "WhatsApp", "Pengelolaan pesan dan memori percakapan.")
@@ -926,6 +943,9 @@ class MainActivity : Activity() {
         if (::memoryStatus.isInitialized) {
             memoryStatus.text = "MEMORI AKTIF • ${JarvisMemoryStore.count(this)} catatan dan referensi lampiran tersimpan."
         }
+        if (::selfAwarenessStatus.isInitialized) {
+            selfAwarenessStatus.text = JarvisSelfAwareness.buildDashboardSummary(this)
+        }
     }
 
     private fun openCalendarDraft(result: LocalCommandResult): String {
@@ -1118,6 +1138,7 @@ class MainActivity : Activity() {
             var error: String? = null
             try {
                 val contextParts = mutableListOf<String>()
+                contextParts.add(JarvisSelfAwareness.buildProfile(this))
                 if (historyQuestion && historyEnabled) {
                     val savedChats = MessagingChatHistoryStore.buildRelevantContext(this, message)
                     if (savedChats.isNotBlank()) contextParts.add("RIWAYAT WHATSAPP:\n$savedChats")
@@ -1448,6 +1469,7 @@ class MainActivity : Activity() {
                 }
             }
             "device_overview" -> collectDeviceOverview()
+            "self_awareness" -> JarvisSelfAwareness.buildProfile(this)
             "memory_save" -> if (JarvisMemoryStore.saveText(this, result.actionQuery.take(100), result.actionQuery)) {
                 updateAssistantCapabilitiesUi()
                 "Oke, catatan itu gue simpan ke memori jangka panjang."
