@@ -119,104 +119,147 @@ class MainActivity : Activity() {
     }
 
     private fun buildDashboard() {
-        val scroll = ScrollView(this).apply {
-            setBackgroundColor(Color.rgb(10, 15, 28))
+        dashboardScroll = ScrollView(this).apply {
+            setBackgroundColor(Color.rgb(15, 23, 36))
             isFillViewport = true
         }
-        val content = LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(24), dp(18), dp(28))
+            setPadding(dp(16), dp(18), dp(16), dp(24))
         }
 
         val header = makeCard()
         header.addView(TextView(this).apply {
             text = "JARVIS"
-            textSize = 30f
+            textSize = 27f
             setTextColor(Color.WHITE)
             typeface = android.graphics.Typeface.DEFAULT_BOLD
         })
         header.addView(TextView(this).apply {
-            text = "PERSONAL AI ASSISTANT"
+            text = "PERSONAL ASSISTANT"
             textSize = 11f
-            letterSpacing = 0.16f
-            setTextColor(Color.rgb(133, 166, 220))
-            setPadding(0, dp(3), 0, dp(12))
+            letterSpacing = 0.10f
+            setTextColor(Color.rgb(164, 177, 196))
+            setPadding(0, dp(3), 0, dp(2))
         })
-        header.addView(TextView(this).apply {
-            text = "Gemma Cloud  •  Android Control"
-            textSize = 13f
-            setTextColor(Color.rgb(191, 203, 224))
-        })
-        content.addView(header, sectionParams())
+        root.addView(header, sectionParams())
 
+        val navigation = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(12))
+        }
+        backHomeButton = addButton(navigation, "← Beranda") { showSection("home") }.apply {
+            visibility = View.GONE
+        }
+        pageTitle = TextView(this).apply {
+            text = "Beranda"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(dp(10), 0, 0, 0)
+        }
+        navigation.addView(pageTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(navigation, sectionParams())
+
+        pageContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        root.addView(pageContainer, matchWidth())
+        dashboardScroll.addView(root)
+        setContentView(dashboardScroll)
+
+        // Beranda: compact category tiles instead of stacking every control on one screen.
+        val home = createSectionPage("home", "Beranda", "Pilih divisi untuk membuka fitur Jarvis.")
+        val overview = makeCard()
+        addOutput(overview, "AI cloud: " + if (cloudAiEngine.hasAccessKey) "konfigurasi tersimpan" else "access key belum disimpan")
+        addOutput(overview, "WhatsApp: kelola arsip lokal, auto-reply, dan Mode Santai.")
+        home.addView(overview, sectionParams())
+        addDivisionRow(
+            home,
+            "Percakapan AI", "Chat dan tanya jawab dengan Jarvis.", "chat",
+            "WhatsApp", "Arsip chat, auto-reply, dan Mode Santai.", "whatsapp"
+        )
+        addDivisionRow(
+            home,
+            "Kontrol layar", "Baca layar dan navigasi perangkat.", "screen",
+            "Suara", "Input suara dan pembaca jawaban.", "voice"
+        )
+        addDivisionRow(
+            home,
+            "Pengaturan AI", "Access key dan koneksi cloud.", "settings",
+            "Diagnostik", "Shizuku dan informasi perangkat.", "diagnostics"
+        )
+        addDivisionRow(
+            home,
+            "Kelola aplikasi", "Cari dan buka aplikasi terpasang.", "apps",
+            "Tentang Jarvis", "Status fitur dan informasi aplikasi.", "about"
+        )
+
+        // Divisi 1: AI conversation.
+        val chatPage = createSectionPage("chat", "Percakapan AI", "Tanya apa saja melalui AI cloud.")
         val chatCard = makeCard()
-        addCardHeading(chatCard, "Percakapan", "Tanya apa saja. Jarvis akan menggunakan AI cloud.")
-        cloudAiStatus = addOutput(chatCard,
-            if (cloudAiEngine.hasAccessKey) "Terhubung ke konfigurasi cloud. Siap menerima pesan."
-            else "Access key Worker belum disimpan.")
+        cloudAiStatus = addOutput(
+            chatCard,
+            if (cloudAiEngine.hasAccessKey) "Konfigurasi AI cloud tersedia."
+            else "Access key Worker belum disimpan."
+        )
         conversationScroll = ScrollView(this).apply {
             isFillViewport = false
             isNestedScrollingEnabled = false
-            background = roundedBackground(Color.rgb(14, 22, 39), dp(14))
+            background = roundedBackground(Color.rgb(16, 27, 43), dp(8))
             setPadding(dp(12), dp(8), dp(12), dp(8))
         }
         cloudAiOutput = TextView(this).apply {
             text = "Percakapan Jarvis akan muncul di sini."
-            textSize = 15f
-            setTextColor(Color.rgb(225, 232, 244))
-            setPadding(dp(4), dp(8), dp(4), dp(8))
+            textSize = 14f
+            setTextColor(Color.rgb(224, 230, 239))
+            setPadding(dp(4), dp(6), dp(4), dp(6))
             setTextIsSelectable(true)
         }
         conversationScroll.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN,
-                android.view.MotionEvent.ACTION_MOVE -> scroll.requestDisallowInterceptTouchEvent(true)
+                android.view.MotionEvent.ACTION_MOVE -> dashboardScroll.requestDisallowInterceptTouchEvent(true)
                 android.view.MotionEvent.ACTION_UP,
-                android.view.MotionEvent.ACTION_CANCEL -> scroll.requestDisallowInterceptTouchEvent(false)
+                android.view.MotionEvent.ACTION_CANCEL -> dashboardScroll.requestDisallowInterceptTouchEvent(false)
             }
             false
         }
         conversationScroll.addView(cloudAiOutput)
         chatCard.addView(conversationScroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(300)
-        ).apply { bottomMargin = dp(12) })
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(250)
+        ).apply { bottomMargin = dp(10) })
         cloudAiInput = EditText(this).apply {
             hint = "Tulis pesan ke Jarvis..."
-            textSize = 15f
+            textSize = 14f
             minLines = 2
-            maxLines = 5
+            maxLines = 4
             gravity = Gravity.TOP or Gravity.START
             setTextColor(Color.WHITE)
-            setHintTextColor(Color.rgb(126, 142, 166))
-            background = roundedBackground(Color.rgb(14, 22, 39), dp(12))
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setHintTextColor(Color.rgb(145, 158, 177))
+            background = roundedBackground(Color.rgb(16, 27, 43), dp(8))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         chatCard.addView(cloudAiInput, sectionParams())
         addButton(chatCard, "Kirim pesan") {
             sendToCloudAi(cloudAiInput.text.toString())
             cloudAiInput.setText("")
         }
-        addButton(chatCard, "Bacakan jawaban dengan Fish Audio") {
+        addButton(chatCard, "Bacakan jawaban") {
             if (latestCloudReply.isNotBlank()) speakWithFishAudio(latestCloudReply)
         }
-        content.addView(chatCard, sectionParams())
+        chatPage.addView(chatCard, sectionParams())
 
+        // Divisi 2: WhatsApp.
+        val whatsappPage = createSectionPage("whatsapp", "WhatsApp", "Pengelolaan pesan dan memori percakapan.")
         val messagingCard = makeCard()
-        addCardHeading(
-            messagingCard,
-            "WhatsApp auto-reply",
-            "Jarvis bisa membalas pesan masuk sesuai aturan yang lu berikan."
-        )
+        addCardHeading(messagingCard, "Status akses", "Jarvis membaca pesan pribadi melalui notifikasi WhatsApp.")
         messagingAutoReplyStatus = addOutput(messagingCard, "Memeriksa izin notifikasi...")
-        smartCallModeStatus = addOutput(messagingCard, "Mode Santai nonaktif.")
-        smartCallModeToggle = addButton(messagingCard, "Aktifkan Mode Santai") {
-            toggleSmartCallMode()
-        }
-        addOutput(
-            messagingCard,
-            "Mode Santai: setelah percakapan pribadi berjalan minimal 5 menit dan setidaknya 3 pesan masuk, Jarvis dapat menawarkan panggilan. Volume dering dinaikkan ke maksimum hanya setelah kontak menyetujui, lalu tetap maksimum sampai lu ubah sendiri. Mode senyap, getar, atau Jangan Ganggu tetap dihormati."
-        )
-        messagingRulesOutput = addOutput(messagingCard, "Belum ada aturan balasan otomatis.")
+        addButton(messagingCard, "Atur akses notifikasi Android") { openNotificationAccessSettings() }
+        addDivider(messagingCard)
+
+        addCardHeading(messagingCard, "Arsip riwayat chat", "Simpan pesan baru yang muncul di notifikasi.")
         messagingHistoryStatus = addOutput(messagingCard, "Arsip riwayat WhatsApp belum aktif.")
         messagingHistoryToggle = addButton(messagingCard, "Mulai simpan riwayat chat") {
             toggleMessagingHistory()
@@ -228,11 +271,12 @@ class MainActivity : Activity() {
         }
         addOutput(
             messagingCard,
-            "Arsip hanya menangkap pesan WhatsApp pribadi yang muncul di notifikasi setelah diaktifkan, plus balasan yang dikirim Jarvis. Chat grup, pesan lama, dan pesan keluar yang lu ketik manual belum tentu tercatat. Arsip disimpan lokal; saat lu bertanya tentang chat, cuplikan relevan dikirim ke AI cloud untuk dijawab."
+            "Arsip lokal hanya menangkap pesan pribadi yang muncul di notifikasi setelah diaktifkan, serta balasan Jarvis. Pesan lama, chat grup, dan pesan keluar yang lu ketik manual mungkin tidak tercatat. Saat ditanya, cuplikan relevan dikirim ke AI cloud."
         )
-        messagingDiagnosticsOutput = addOutput(messagingCard, "Diagnostik: belum ada event.")
-        addButton(messagingCard, "Refresh diagnostik") { updateMessagingUi() }
-        addButton(messagingCard, "Atur akses notifikasi Android") { openNotificationAccessSettings() }
+        addDivider(messagingCard)
+
+        addCardHeading(messagingCard, "Auto-reply", "Balasan otomatis sesuai aturan yang lu buat.")
+        messagingRulesOutput = addOutput(messagingCard, "Belum ada aturan balasan otomatis.")
         messagingAutoReplyToggle = addButton(messagingCard, "Aktifkan auto-reply") {
             toggleMessagingAutoReply()
         }
@@ -241,14 +285,23 @@ class MainActivity : Activity() {
             updateMessagingUi()
             messagingAutoReplyStatus.text = "Semua aturan balasan otomatis sudah dihapus."
         }
+        addOutput(messagingCard, "Isi pesan yang tertangkap diproses AI untuk menyusun balasan sesuai aturan.")
+        addDivider(messagingCard)
+
+        addCardHeading(messagingCard, "Mode Santai", "Koordinasi panggilan saat percakapan memang membutuhkannya.")
+        smartCallModeStatus = addOutput(messagingCard, "Mode Santai nonaktif.")
+        smartCallModeToggle = addButton(messagingCard, "Aktifkan Mode Santai") { toggleSmartCallMode() }
         addOutput(
             messagingCard,
-            "Saat aktif, Jarvis membaca isi notifikasi WhatsApp pribadi dan mengirim teks pesan ke Worker AI lu untuk menyusun balasan. Chat grup dan aplikasi lain belum diproses."
+            "Setelah minimal 5 menit dan 3 pesan masuk, Jarvis dapat menawarkan panggilan bila sesuai konteks. Volume dering dinaikkan setelah kontak menyetujui. Mode senyap, getar, dan Jangan Ganggu tetap dihormati."
         )
-        content.addView(messagingCard, sectionParams())
+        messagingDiagnosticsOutput = addOutput(messagingCard, "Diagnostik: belum ada event.")
+        addButton(messagingCard, "Refresh status WhatsApp") { updateMessagingUi() }
+        whatsappPage.addView(messagingCard, sectionParams())
 
+        // Divisi 3: screen controls.
+        val screenPage = createSectionPage("screen", "Kontrol layar", "Baca teks layar dan navigasikan perangkat setelah izin diberikan.")
         val screenCard = makeCard()
-        addCardHeading(screenCard, "Kontrol layar", "Baca teks layar dan jalankan perintah navigasi setelah izin diaktifkan.")
         val screenStatus = addOutput(screenCard, "Aksesibilitas Jarvis belum diperiksa.")
         screenCaptureStatus = addOutput(screenCard, "Screen capture belum aktif.")
         addButton(screenCard, "Minta izin lihat layar") { requestScreenCapturePermission() }
@@ -267,14 +320,19 @@ class MainActivity : Activity() {
         addButton(screenCard, "Kembali") {
             screenStatus.text = if (JarvisAccessibilityService.goBack()) "Kembali." else "Aksesibilitas belum aktif."
         }
-        content.addView(screenCard, sectionParams())
+        screenPage.addView(screenCard, sectionParams())
+
+        // Divisi 4: voice.
+        val voicePage = createSectionPage("voice", "Suara", "Input suara, wake word, dan keluaran audio.")
+        val wakeCard = makeCard()
+        addCardHeading(wakeCard, "Hey Jarvis", "Wake word sementara diparkir.")
+        wakeWordStatus = addOutput(wakeCard, "Periksa status Default Assistant.")
+        wakeWordButton = addButton(wakeCard, "Jadikan Default Assistant") { toggleHeyJarvis() }
+        addOutput(wakeCard, "Saat fitur wake word aktif, Android menampilkan indikator mikrofon dan notifikasi layanan.")
+        voicePage.addView(wakeCard, sectionParams())
 
         val voiceCard = makeCard()
-        addCardHeading(voiceCard, "Hey Jarvis (diparkir)", "Fitur wake word sementara dinonaktifkan agar fokus ke pesan otomatis.")
-        wakeWordStatus = addOutput(voiceCard, "Periksa status Default Assistant.")
-        wakeWordButton = addButton(voiceCard, "Jadikan Default Assistant") { toggleHeyJarvis() }
-        addOutput(voiceCard, "Wake word diproses lokal. Notifikasi foreground dan indikator mikrofon Android tetap terlihat saat standby.")
-        addCardHeading(voiceCard, "Kontrol suara", "Input suara dan pembaca jawaban.")
+        addCardHeading(voiceCard, "Kontrol suara", "Ubah ucapan menjadi teks dan bacakan jawaban.")
         voiceInputStatus = addOutput(voiceCard, "Input suara belum dimulai.")
         voiceTranscriptInput = EditText(this).apply {
             hint = "Hasil transkripsi akan muncul di sini..."
@@ -283,9 +341,9 @@ class MainActivity : Activity() {
             maxLines = 4
             gravity = Gravity.TOP or Gravity.START
             setTextColor(Color.WHITE)
-            setHintTextColor(Color.rgb(126, 142, 166))
-            background = roundedBackground(Color.rgb(14, 22, 39), dp(12))
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setHintTextColor(Color.rgb(145, 158, 177))
+            background = roundedBackground(Color.rgb(16, 27, 43), dp(8))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         voiceCard.addView(voiceTranscriptInput, sectionParams())
         addButton(voiceCard, "Mulai mendengarkan") { requestMicrophoneAndListen() }
@@ -293,71 +351,182 @@ class MainActivity : Activity() {
             sendToCloudAi(voiceTranscriptInput.text.toString())
         }
         voiceOutputStatus = addOutput(voiceCard, "Fish Audio belum dikonfigurasi pada Worker.")
-        fishAutoReadButton = addButton(voiceCard, if (fishAutoReadEnabled) "Auto-bacakan: AKTIF" else "Auto-bacakan: MATI") {
+        fishAutoReadButton = addButton(
+            voiceCard,
+            if (fishAutoReadEnabled) "Auto-bacakan: AKTIF" else "Auto-bacakan: MATI"
+        ) {
             fishAutoReadEnabled = !fishAutoReadEnabled
             getSharedPreferences("jarvis_voice", MODE_PRIVATE).edit()
                 .putBoolean("fish_auto_read", fishAutoReadEnabled).apply()
             fishAutoReadButton.text = if (fishAutoReadEnabled) "Auto-bacakan: AKTIF" else "Auto-bacakan: MATI"
-            voiceOutputStatus.text = if (fishAutoReadEnabled) "Jawaban baru akan dibacakan dengan Fish Audio." else "Auto-bacakan Fish Audio dimatikan."
+            voiceOutputStatus.text = if (fishAutoReadEnabled) {
+                "Jawaban baru akan dibacakan dengan Fish Audio."
+            } else {
+                "Auto-bacakan Fish Audio dimatikan."
+            }
         }
         addButton(voiceCard, "Hentikan audio") {
             fishAudioEngine.stop()
             voiceEngine.stopSpeaking()
             voiceOutputStatus.text = "Pemutaran suara dihentikan."
         }
-        content.addView(voiceCard, sectionParams())
+        voicePage.addView(voiceCard, sectionParams())
 
-        addCollapsibleSection(content, "Pengaturan AI cloud", false) {
-            addOutput(this, "Access key Worker disimpan terenkripsi di perangkat.")
-            cloudKeyInput = EditText(this@MainActivity).apply {
-                hint = "Worker access key"
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                setSingleLine(true)
-                textSize = 14f
+        // Divisi 5: cloud settings.
+        val settingsPage = createSectionPage("settings", "Pengaturan AI", "Pengaturan koneksi AI cloud.")
+        val settingsCard = makeCard()
+        addCardHeading(settingsCard, "Cloudflare Worker", "Access key disimpan terenkripsi di perangkat.")
+        addOutput(settingsCard, if (cloudAiEngine.hasAccessKey) "Status: access key tersimpan." else "Status: access key belum disimpan.")
+        cloudKeyInput = EditText(this).apply {
+            hint = "Worker access key"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.rgb(145, 158, 177))
+            background = roundedBackground(Color.rgb(16, 27, 43), dp(8))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        settingsCard.addView(cloudKeyInput, sectionParams())
+        addButton(settingsCard, "Simpan access key") { saveCloudAccessKey() }
+        settingsPage.addView(settingsCard, sectionParams())
+
+        // Divisi 6: diagnostics.
+        val diagnosticsPage = createSectionPage("diagnostics", "Diagnostik", "Status Shizuku dan informasi sistem perangkat.")
+        val shizukuCard = makeCard()
+        addCardHeading(shizukuCard, "Shizuku", "Koneksi untuk fitur sistem yang memerlukan izin.")
+        shizukuStatus = addOutput(shizukuCard, "Memeriksa koneksi Shizuku...")
+        addButton(shizukuCard, "Refresh status Shizuku") { refreshShizukuStatus() }
+        addButton(shizukuCard, "Minta izin Shizuku") { requestShizukuPermission() }
+        addDivider(shizukuCard)
+        addCardHeading(shizukuCard, "System check", "Pemeriksaan sistem read-only.")
+        addButton(shizukuCard, "Jalankan pemeriksaan") { runReadOnlySystemCheck() }
+        diagnosticOutput = addOutput(shizukuCard, "Pemeriksaan belum dijalankan.")
+        addDivider(shizukuCard)
+        addCardHeading(shizukuCard, "Device overview", "Informasi perangkat dan kapasitas.")
+        addButton(shizukuCard, "Tampilkan informasi perangkat") { runDeviceOverview() }
+        deviceOverviewOutput = addOutput(shizukuCard, "Informasi perangkat belum dimuat.")
+        diagnosticsPage.addView(shizukuCard, sectionParams())
+
+        // Divisi 7: installed apps.
+        val appsPage = createSectionPage("apps", "Kelola aplikasi", "Cari dan buka aplikasi yang memiliki launcher.")
+        val appsCard = makeCard()
+        appSearchInput = EditText(this).apply {
+            hint = "Cari nama aplikasi..."
+            setSingleLine(true)
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.rgb(145, 158, 177))
+            background = roundedBackground(Color.rgb(16, 27, 43), dp(8))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        appsCard.addView(appSearchInput, sectionParams())
+        addButton(appsCard, "Cari aplikasi") { renderAppResults(appSearchInput.text.toString()) }
+        addButton(appsCard, "Refresh daftar aplikasi") { loadLaunchableApps() }
+        appStatus = addOutput(appsCard, "Memuat aplikasi...")
+        appResults = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        appsCard.addView(appResults, sectionParams())
+        appsPage.addView(appsCard, sectionParams())
+
+        val aboutPage = createSectionPage("about", "Tentang Jarvis", "Ringkasan divisi dan cakupan fitur.")
+        val aboutCard = makeCard()
+        addOutput(aboutCard, "Percakapan AI: chat dengan model cloud.")
+        addOutput(aboutCard, "WhatsApp: arsip notifikasi lokal, auto-reply, dan Mode Santai.")
+        addOutput(aboutCard, "Kontrol layar: baca teks layar dan navigasi setelah izin.")
+        addOutput(aboutCard, "Suara: input mikrofon dan pembaca jawaban.")
+        addOutput(aboutCard, "Pengaturan AI: simpan access key Worker.")
+        addOutput(aboutCard, "Diagnostik: Shizuku dan informasi perangkat.")
+        addOutput(aboutCard, "Kelola aplikasi: cari dan buka aplikasi yang terpasang.")
+        aboutPage.addView(aboutCard, sectionParams())
+
+        showSection("home")
+    }
+
+    private fun createSectionPage(key: String, title: String, subtitle: String): LinearLayout {
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        page.addView(TextView(this).apply {
+            text = subtitle
+            textSize = 13f
+            setTextColor(Color.rgb(163, 175, 192))
+            setPadding(dp(2), 0, dp(2), dp(12))
+        }, matchWidth())
+        sectionPages[key] = page
+        pageContainer.addView(page, matchWidth())
+        return page
+    }
+
+    private fun showSection(key: String) {
+        sectionPages.forEach { (name, page) ->
+            page.visibility = if (name == key) View.VISIBLE else View.GONE
+        }
+        val titles = mapOf(
+            "home" to "Beranda",
+            "chat" to "Percakapan AI",
+            "whatsapp" to "WhatsApp",
+            "screen" to "Kontrol layar",
+            "voice" to "Suara",
+            "settings" to "Pengaturan AI",
+            "diagnostics" to "Diagnostik",
+            "apps" to "Kelola aplikasi",
+            "about" to "Tentang Jarvis"
+        )
+        pageTitle.text = titles[key] ?: "Jarvis"
+        backHomeButton.visibility = if (key == "home") View.GONE else View.VISIBLE
+        dashboardScroll.post { dashboardScroll.scrollTo(0, 0) }
+    }
+
+    private fun addDivisionRow(
+        parent: LinearLayout,
+        leftTitle: String,
+        leftDescription: String,
+        leftKey: String,
+        rightTitle: String,
+        rightDescription: String,
+        rightKey: String
+    ) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        row.addView(createDivisionTile(leftTitle, leftDescription, leftKey),
+            LinearLayout.LayoutParams(0, dp(96), 1f).apply { rightMargin = dp(6) })
+        row.addView(createDivisionTile(rightTitle, rightDescription, rightKey),
+            LinearLayout.LayoutParams(0, dp(96), 1f).apply { leftMargin = dp(6) })
+        parent.addView(row, sectionParams())
+    }
+
+    private fun createDivisionTile(title: String, description: String, key: String): LinearLayout {
+        return makeCard().apply {
+            background = roundedBackground(Color.rgb(28, 41, 59), dp(9))
+            setPadding(dp(12), dp(12), dp(12), dp(10))
+            addView(TextView(this@MainActivity).apply {
+                text = title
+                textSize = 15f
                 setTextColor(Color.WHITE)
-                setHintTextColor(Color.rgb(126, 142, 166))
-                background = roundedBackground(Color.rgb(14, 22, 39), dp(12))
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-            }
-            addView(cloudKeyInput, sectionParams())
-            addButton(this, "Simpan access key") { saveCloudAccessKey() }
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = description
+                textSize = 11f
+                setTextColor(Color.rgb(168, 180, 196))
+                maxLines = 2
+                setPadding(0, dp(5), 0, 0)
+            })
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { showSection(key) }
         }
+    }
 
-        addCollapsibleSection(content, "Diagnostik perangkat", false) {
-            addSectionTitle(this, "SHIZUKU")
-            shizukuStatus = addOutput(this, "Memeriksa koneksi Shizuku...")
-            addButton(this, "Refresh status Shizuku") { refreshShizukuStatus() }
-            addButton(this, "Minta izin Shizuku") { requestShizukuPermission() }
-            addSectionTitle(this, "SYSTEM CHECK")
-            addButton(this, "Jalankan pemeriksaan read-only") { runReadOnlySystemCheck() }
-            diagnosticOutput = addOutput(this, "Pemeriksaan belum dijalankan.")
-            addSectionTitle(this, "DEVICE OVERVIEW")
-            addButton(this, "Tampilkan informasi perangkat") { runDeviceOverview() }
-            deviceOverviewOutput = addOutput(this, "Informasi perangkat belum dimuat.")
-        }
-
-        addCollapsibleSection(content, "Kelola aplikasi", false) {
-            appSearchInput = EditText(this@MainActivity).apply {
-                hint = "Cari aplikasi..."
-                setSingleLine(true)
-                textSize = 14f
-                setTextColor(Color.WHITE)
-                setHintTextColor(Color.rgb(126, 142, 166))
-                background = roundedBackground(Color.rgb(14, 22, 39), dp(12))
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-            }
-            addView(appSearchInput, sectionParams())
-            addButton(this, "Cari aplikasi") { renderAppResults(appSearchInput.text.toString()) }
-            addButton(this, "Refresh daftar aplikasi") { loadLaunchableApps() }
-            appStatus = addOutput(this, "Memuat aplikasi...")
-            appResults = LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
-            }
-            addView(appResults, sectionParams())
-        }
-
-        scroll.addView(content)
-        setContentView(scroll)
+    private fun addDivider(parent: LinearLayout) {
+        parent.addView(View(this).apply {
+            setBackgroundColor(Color.rgb(53, 66, 84))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+            topMargin = dp(8)
+            bottomMargin = dp(12)
+        })
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
