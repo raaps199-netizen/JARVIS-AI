@@ -241,7 +241,10 @@ object MessagingChatHistoryStore {
             "dari", "sama", "dengan", "tentang", "apa", "apaan", "tolong", "coba",
             "jarvis", "gw", "gue", "gua", "aku", "saya", "lu", "lo", "dia", "kontak",
             "adik", "adek", "kakak", "teman", "temen", "bahas", "dibahas", "ngabarin",
-            "menghubungi", "hubungi", "seseorang", "ada", "isi", "ngirim", "kirim"
+            "menghubungi", "hubungi", "seseorang", "ada", "isi", "ngirim", "kirim",
+            "masuk", "baru", "terjadi", "menerima", "diterima", "dapat", "punya",
+            "sudah", "udah", "belum", "mana", "berapa", "kenapa", "gimana",
+            "bagaimana", "kok", "kapan", "dimana", "apakah", "pernah", "cerita"
         )
         val possibleContactTokens = queryWords.filter { it.length >= 4 && it !in stopWords }
         if (senderScores.isEmpty() && possibleContactTokens.isNotEmpty()) {
@@ -311,4 +314,9 @@ object MessagingChatHistoryStore {
 
     private fun normalize(value: String): String =
         value.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+
+    private fun digest(value: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
 }
