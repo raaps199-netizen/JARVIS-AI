@@ -50,7 +50,7 @@ object LocalCommandEngine {
         }
 
         val rememberMatch = Regex(
-            "^(?:jarvis\\\\s+)?(?:ingat bahwa|ingat|catat bahwa|catat)\\\\s+(.+)$",
+            "^(?:jarvis\\s+)?(?:ingat bahwa|ingat|catat bahwa|catat)\\s+(.+)$",
             RegexOption.IGNORE_CASE
         ).find(message.trim())
         if (rememberMatch != null) {
@@ -180,7 +180,7 @@ object LocalCommandEngine {
         if (!looksLikeScheduling) return null
 
         val timeMatch = Regex(
-            "(?i)\\\\bjam\\\\s*(\\\\d{1,2})(?:[:.](\\\\d{2}))?\\\\s*(pagi|siang|sore|malam)?\\\\b"
+            "(?i)\\bjam\\s*(\\d{1,2})(?:[:.](\\d{2}))?\\s*(pagi|siang|sore|malam)?\\b"
         ).find(lower)
         if (timeMatch == null) {
             return LocalCommandResult(
@@ -214,11 +214,11 @@ object LocalCommandEngine {
         val endMillis = startMillis + 60L * 60L * 1000L
 
         val title = message
-            .replace(Regex("(?i)\\\\b(jarvis|tolong|coba|buat|bikin|jadwalkan|jadwalin|jadwal|masukkan|masukin|ke|kalender)\\\\b"), " ")
-            .replace(Regex("(?i)\\\\b(hari ini|besok|lusa)\\\\b"), " ")
+            .replace(Regex("(?i)\\b(jarvis|tolong|coba|buat|bikin|jadwalkan|jadwalin|jadwal|masukkan|masukin|ke|kalender)\\b"), " ")
+            .replace(Regex("(?i)\\b(hari ini|besok|lusa)\\b"), " ")
             .replace(timeMatch.value, " ")
             .replace(Regex("[,.;!?]"), " ")
-            .replace(Regex("\\\\s+"), " ")
+            .replace(Regex("\\s+"), " ")
             .trim()
             .ifBlank { "Jadwal baru" }
 
