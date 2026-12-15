@@ -22,19 +22,22 @@ object JarvisTaskPlanner {
             Action schemas:
               {"type":"open_app","app":"YouTube"},
               {"type":"youtube_search","query":"search terms"},
+              {"type":"youtube_video","url":"https://www.youtube.com/watch?v=VIDEO_ID"},
               {"type":"web_search","query":"search terms"},
               {"type":"set_volume","stream":"music","percent":75},
               {"type":"whatsapp_send","recipient":"contact","message":"composed text","verbatim":false},
-              {"type":"schedule_routine","datetime":"ISO-8601 with UTC offset","label":"task name","tasks":[{"type":"youtube_search","query":"..."},{"type":"set_volume","stream":"music","percent":100}]}
+              {"type":"schedule_routine","datetime":"ISO-8601 with UTC offset","label":"task name","tasks":[{"type":"youtube_video","url":"https://www.youtube.com/watch?v=VIDEO_ID"},{"type":"set_volume","stream":"music","percent":100}]}
             Rules:
             - Ordinary questions use mode=chat and empty actions. Device actions use mode=action.
             - Missing key details or ambiguous recipients use mode=clarify and ask one short question.
             - Compose message wording yourself when the user requests a message without quoted text.
             - Preserve quoted message wording exactly and set verbatim=true.
             - A one-time message is not an auto-reply rule.
-            - For an alarm/wake-up routine, set stream=alarm for the alarm volume; use stream=music only when adjusting media playback volume.
+            - If the user supplies a YouTube video URL, use youtube_video and preserve the full URL; do not replace it with a search query.
+            - For a YouTube video alarm, include youtube_video with the exact supplied URL and set stream=music percent=100 unless the user specifies another media volume.
+            - For an alarm/wake-up routine, set stream=alarm for alarm volume; use stream=music for YouTube playback volume.
             - Scheduled tasks require an explicit future datetime with the local UTC offset above. Resolve relative dates from the current time. Never guess a missing time.
-            - A fully powered-off phone cannot be powered on by this app.
+            - A fully powered-off phone cannot be powered on by this app. A locked phone may still require authentication; never request, store, or type the user PIN.
             - Do not invent installed apps, contacts, permissions, or capabilities.
             - Require user confirmation for sending messages, calling, deleting/moving files, changing settings, and multi-step routines.
             - Never output code, shell commands, arbitrary intents, or unlisted action types.

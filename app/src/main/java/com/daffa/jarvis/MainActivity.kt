@@ -1259,6 +1259,7 @@ class MainActivity : Activity() {
         return when (action.optString("type").lowercase()) {
             "open_app" -> "• Buka aplikasi: " + action.optString("app")
             "youtube_search" -> "• Cari di YouTube: " + action.optString("query")
+            "youtube_video" -> "• Putar video YouTube: " + action.optString("url")
             "web_search" -> "• Cari di web: " + action.optString("query")
             "set_volume" -> "• Ubah volume " + action.optString("stream", "music") + " ke " + action.optInt("percent", 100) + "%"
             "schedule_routine" -> {
