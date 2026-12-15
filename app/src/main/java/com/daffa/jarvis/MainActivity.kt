@@ -52,6 +52,7 @@ class MainActivity : Activity() {
     private lateinit var cloudAiEngine: CloudAiEngine
     private lateinit var messagingAutoReplyStatus: TextView
     private lateinit var messagingRulesOutput: TextView
+    private lateinit var messagingDiagnosticsOutput: TextView
     private lateinit var messagingAutoReplyToggle: Button
     private val autoReplyNotificationRequestCode = 1006
     private var cloudAiBusy = false
@@ -199,6 +200,8 @@ class MainActivity : Activity() {
         )
         messagingAutoReplyStatus = addOutput(messagingCard, "Memeriksa izin notifikasi...")
         messagingRulesOutput = addOutput(messagingCard, "Belum ada aturan balasan otomatis.")
+        messagingDiagnosticsOutput = addOutput(messagingCard, "Diagnostik: belum ada event.")
+        addButton(messagingCard, "Refresh diagnostik") { updateMessagingUi() }
         addButton(messagingCard, "Atur akses notifikasi Android") { openNotificationAccessSettings() }
         messagingAutoReplyToggle = addButton(messagingCard, "Aktifkan auto-reply") {
             toggleMessagingAutoReply()
@@ -733,15 +736,6 @@ class MainActivity : Activity() {
             openNotificationAccessSettings()
             return
         }
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(
-                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                autoReplyNotificationRequestCode
-            )
-            return
-        }
         MessagingReplyRuleStore.setEnabled(this, !MessagingReplyRuleStore.isEnabled(this))
         updateMessagingUi()
     }
@@ -751,13 +745,9 @@ class MainActivity : Activity() {
         val rules = MessagingReplyRuleStore.all(this)
         val hasAccess = hasNotificationListenerAccess()
         val enabled = MessagingReplyRuleStore.isEnabled(this)
-        val notificationPermission = Build.VERSION.SDK_INT < 33 ||
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-
         messagingAutoReplyStatus.text = when {
             rules.isEmpty() -> "Belum ada aturan auto-reply."
             !hasAccess -> "Aturan tersimpan, tetapi akses notifikasi Jarvis belum diaktifkan."
-            !notificationPermission -> "Izin notifikasi aplikasi belum diberikan."
             enabled -> "AUTO-REPLY AKTIF • WhatsApp pribadi dipantau melalui notifikasi."
             else -> "AUTO-REPLY MATI • Aturan tersimpan dan siap diaktifkan."
         }
@@ -771,6 +761,7 @@ class MainActivity : Activity() {
             }
         }
         messagingAutoReplyToggle.text = if (enabled) "Matikan auto-reply" else "Aktifkan auto-reply"
+        messagingDiagnosticsOutput.text = "Diagnostik terakhir: " + MessagingReplyDiagnostics.latest(this)
     }
 
     private fun scrollConversationToBottom() {
