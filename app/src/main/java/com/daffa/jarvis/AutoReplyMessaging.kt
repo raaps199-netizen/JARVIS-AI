@@ -139,6 +139,9 @@ class JarvisMessagingListenerService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (!MessagingReplyRuleStore.isEnabled(this)) return
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
         if (sbn.packageName !in SUPPORTED_PACKAGES) return
         if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
 
