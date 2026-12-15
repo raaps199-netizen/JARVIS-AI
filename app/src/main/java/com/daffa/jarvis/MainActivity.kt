@@ -55,6 +55,9 @@ class MainActivity : Activity() {
     private lateinit var messagingDiagnosticsOutput: TextView
     private lateinit var messagingHistoryStatus: TextView
     private lateinit var messagingHistoryToggle: Button
+    private lateinit var messagingApprovalStatus: TextView
+    private lateinit var messagingApprovalToggle: Button
+    private lateinit var messagingMentionAliasesInput: EditText
     private lateinit var messagingActivityStatus: TextView
     private lateinit var smartCallModeStatus: TextView
     private lateinit var dashboardScroll: ScrollView
@@ -65,6 +68,7 @@ class MainActivity : Activity() {
     private lateinit var smartCallModeToggle: Button
     private lateinit var messagingAutoReplyToggle: Button
     private val autoReplyNotificationRequestCode = 1006
+    private val approvalNotificationRequestCode = 1007
     private var cloudAiBusy = false
     private val aiHistory = mutableListOf<Pair<String, String>>()
     private var latestCloudReply = ""
@@ -262,6 +266,36 @@ class MainActivity : Activity() {
         addCardHeading(messagingCard, "Status akses", "Jarvis membaca pesan pribadi melalui notifikasi WhatsApp.")
         messagingAutoReplyStatus = addOutput(messagingCard, "Memeriksa izin notifikasi...")
         addButton(messagingCard, "Atur akses notifikasi Android") { openNotificationAccessSettings() }
+        addDivider(messagingCard)
+
+        addCardHeading(messagingCard, "Asisten persetujuan WhatsApp", "Pantau notifikasi meski Auto-reply mati. Jarvis akan bertanya sebelum mengirim balasan.")
+        messagingApprovalStatus = addOutput(messagingCard, "Asisten persetujuan WhatsApp belum aktif.")
+        messagingApprovalToggle = addButton(messagingCard, "Aktifkan pantauan & persetujuan") {
+            toggleMessagingApprovalAssistant()
+        }
+        addOutput(messagingCard, "Nama/nomor yang dipakai saat grup menandai lu. Pisahkan beberapa alias dengan koma.")
+        messagingMentionAliasesInput = EditText(this).apply {
+            hint = "Daffa, Daf, +62..."
+            setSingleLine(true)
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.rgb(145, 158, 177))
+            background = roundedBackground(Color.rgb(16, 27, 43), dp(8))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setText(MessagingApprovalAssistantStore.mentionAliases(this@MainActivity))
+        }
+        messagingCard.addView(messagingMentionAliasesInput, sectionParams())
+        addButton(messagingCard, "Simpan nama / nomor mention") {
+            MessagingApprovalAssistantStore.setMentionAliases(
+                this,
+                messagingMentionAliasesInput.text.toString()
+            )
+            messagingApprovalStatus.text = "Alias mention disimpan."
+        }
+        addOutput(
+            messagingCard,
+            "Chat pribadi: Jarvis menampilkan pesan dan tombol Balas. Grup: konteks notifikasi dipantau, lalu Jarvis meminta arahan saat nama/nomor lu terdeteksi di mention. Balasan hanya terkirim setelah lu menekan Balas dan mengirim teks."
+        )
         addDivider(messagingCard)
 
         addCardHeading(messagingCard, "Arsip riwayat chat", "Simpan pesan baru yang muncul di notifikasi.")
@@ -682,6 +716,14 @@ class MainActivity : Activity() {
                 MessagingReplyRuleStore.setEnabled(this, true)
             }
             updateMessagingUi()
+        } else if (requestCode == approvalNotificationRequestCode) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                MessagingApprovalAssistantStore.setEnabled(this, true)
+                if (!hasNotificationListenerAccess()) openNotificationAccessSettings()
+            }
+            updateMessagingUi()
         }
     }
 
@@ -1044,6 +1086,25 @@ class MainActivity : Activity() {
         updateMessagingUi()
     }
 
+    private fun toggleMessagingApprovalAssistant() {
+        val enabling = !MessagingApprovalAssistantStore.isEnabled(this)
+        if (enabling && Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                approvalNotificationRequestCode
+            )
+            return
+        }
+        MessagingApprovalAssistantStore.setEnabled(this, enabling)
+        if (enabling && !hasNotificationListenerAccess()) {
+            messagingApprovalStatus.text = "Pantauan diaktifkan. Beri Akses Notifikasi Jarvis di pengaturan Android."
+            openNotificationAccessSettings()
+        }
+        updateMessagingUi()
+    }
+
     private fun toggleMessagingHistory() {
         val enabled = MessagingChatHistoryStore.isEnabled(this)
         if (!enabled && !hasNotificationListenerAccess()) {
@@ -1075,6 +1136,7 @@ class MainActivity : Activity() {
         val hasAccess = hasNotificationListenerAccess()
         val enabled = MessagingReplyRuleStore.isEnabled(this)
         val activityActive = MessagingActivityStatusStore.isActive(this)
+        val approvalEnabled = MessagingApprovalAssistantStore.isEnabled(this)
         messagingAutoReplyStatus.text = when {
             !hasAccess && (enabled || activityActive) -> "Akses notifikasi Jarvis perlu diaktifkan kembali."
             activityActive && enabled -> "AUTO-REPLY AKTIF • AI membalas sesuai status aktivitas lu dan konteks chat pribadi."
@@ -1083,6 +1145,16 @@ class MainActivity : Activity() {
             else -> "AUTO-REPLY MATI • Aturan tersimpan dan siap diaktifkan."
         }
         messagingActivityStatus.text = MessagingActivityStatusStore.statusLabel(this)
+        messagingApprovalStatus.text = when {
+            !approvalEnabled -> "PANTAU & PERSETUJUAN MATI • Auto-reply tidak terpengaruh."
+            !hasAccess -> "PANTAU AKTIF • Akses Notifikasi Jarvis perlu diaktifkan kembali."
+            else -> "PANTAU AKTIF • Chat pribadi meminta persetujuan; mention grup diringkas. Auto-reply tetap punya sakelar sendiri."
+        }
+        messagingApprovalToggle.text = if (approvalEnabled) {
+            "Matikan pantauan & persetujuan"
+        } else {
+            "Aktifkan pantauan & persetujuan"
+        }
         messagingRulesOutput.text = if (rules.isEmpty()) {
             if (activityActive) "AI memakai status aktivitas aktif sebagai konteks balasan."
             else "Belum ada aturan balasan otomatis."
