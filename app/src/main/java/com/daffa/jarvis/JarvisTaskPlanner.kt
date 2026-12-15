@@ -26,7 +26,6 @@ object JarvisTaskPlanner {
               {"type":"set_volume","stream":"music","percent":75},
               {"type":"whatsapp_send","recipient":"contact","message":"composed text","verbatim":false},
               {"type":"schedule_routine","datetime":"ISO-8601 with UTC offset","label":"task name","tasks":[{"type":"youtube_search","query":"..."},{"type":"set_volume","stream":"music","percent":100}]}
-            ]}
             Rules:
             - Ordinary questions use mode=chat and empty actions. Device actions use mode=action.
             - Missing key details or ambiguous recipients use mode=clarify and ask one short question.

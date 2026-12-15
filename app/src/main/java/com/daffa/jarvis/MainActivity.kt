@@ -1204,7 +1204,9 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
                     cloudAiBusy = false
-                    if (error == null && plannedTaskPlan != null && plannedTaskPlan!!.actions.isNotEmpty()) {
+                    if (error == null && plannedTaskPlan != null &&
+                        plannedTaskPlan!!.mode == "action" && plannedTaskPlan!!.actions.isNotEmpty()
+                    ) {
                         presentCentralPlan(message, plannedTaskPlan!!)
                         return@runOnUiThread
                     }
