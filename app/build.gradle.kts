@@ -51,4 +51,5 @@ dependencies {
     implementation(files("libs/sherpa-onnx-2.0.4.aar"))
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
+    implementation("androidx.work:work-runtime-ktx:2.10.1")
 }
