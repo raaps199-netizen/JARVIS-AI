@@ -7,6 +7,8 @@ import android.app.role.RoleManager
 import android.content.Intent
 import android.content.IntentFilter
 import android.provider.Settings
+import android.provider.CalendarContract
+import android.app.AlertDialog
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -67,6 +69,12 @@ class MainActivity : Activity() {
     private val sectionPages = linkedMapOf<String, LinearLayout>()
     private lateinit var smartCallModeToggle: Button
     private lateinit var messagingAutoReplyToggle: Button
+    private lateinit var contextAwarenessStatus: TextView
+    private lateinit var contextAwarenessToggle: Button
+    private lateinit var contextGoalInput: EditText
+    private lateinit var memoryStatus: TextView
+    private lateinit var memoryInput: EditText
+    private val personalMemoryAttachmentRequestCode = 1008
     private val autoReplyNotificationRequestCode = 1006
     private val approvalNotificationRequestCode = 1007
     private var cloudAiBusy = false
@@ -115,6 +123,7 @@ class MainActivity : Activity() {
         refreshShizukuStatus()
         updateWakeWordUi()
         updateMessagingUi()
+        updateAssistantCapabilitiesUi()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -202,7 +211,7 @@ class MainActivity : Activity() {
         addDivisionRow(
             home,
             "Kelola aplikasi", "Cari dan buka aplikasi terpasang.", "apps",
-            "Tentang Jarvis", "Status fitur dan informasi aplikasi.", "about"
+            "Otak Jarvis", "Memori dan pemahaman konteks proaktif.", "assistant"
         )
 
         // Divisi 1: AI conversation.
@@ -259,6 +268,100 @@ class MainActivity : Activity() {
             if (latestCloudReply.isNotBlank()) speakWithFishAudio(latestCloudReply)
         }
         chatPage.addView(chatCard, sectionParams())
+
+        // Divisi 2: Assistant intelligence.
+        val assistantPage = createSectionPage(
+            "assistant",
+            "Otak Jarvis",
+            "Integrasi perangkat, pemahaman konteks, dan memori jangka panjang."
+        )
+        val contextCard = makeCard()
+        addCardHeading(
+            contextCard,
+            "Proactive Context Awareness",
+            "Jarvis menyimpan nama aplikasi yang sedang dibuka dan tujuan kerja yang lu tetapkan."
+        )
+        contextAwarenessStatus = addOutput(contextCard, JarvisProactiveContextStore.status(this))
+        contextGoalInput = EditText(this).apply {
+            hint = "Contoh: Gw sedang menyusun laporan SmartPlant"
+            setSingleLine(false)
+            minLines = 2
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.rgb(145, 158, 177))
+            background = roundedBackground(Color.rgb(16, 27, 43), dp(8))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setText(JarvisProactiveContextStore.activeGoal(this@MainActivity))
+        }
+        contextCard.addView(contextGoalInput, sectionParams())
+        addButton(contextCard, "Simpan tujuan aktif") {
+            JarvisProactiveContextStore.setActiveGoal(this, contextGoalInput.text.toString())
+            updateAssistantCapabilitiesUi()
+        }
+        contextAwarenessToggle = addButton(contextCard, "Aktifkan pemahaman konteks") {
+            val enabled = !JarvisProactiveContextStore.isEnabled(this)
+            JarvisProactiveContextStore.setEnabled(this, enabled)
+            updateAssistantCapabilitiesUi()
+            if (enabled) {
+                cloudAiStatus.text = "Pemahaman konteks aktif. Pastikan layanan Aksesibilitas Jarvis juga aktif."
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        }
+        addOutput(
+            contextCard,
+            "Privasi: hanya nama aplikasi dan urutannya yang dicatat saat pemantauan aktif. Jarvis tidak merekam isi layar, ketikan, atau notifikasi lewat fitur ini."
+        )
+        assistantPage.addView(contextCard, sectionParams())
+
+        val memoryCard = makeCard()
+        addCardHeading(
+            memoryCard,
+            "Multimodal Memory",
+            "Simpan catatan pribadi dan referensi gambar, dokumen, audio, atau video."
+        )
+        memoryInput = EditText(this).apply {
+            hint = "Tulis hal yang perlu Jarvis ingat atau keterangan lampiran..."
+            setSingleLine(false)
+            minLines = 3
+            maxLines = 6
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.rgb(145, 158, 177))
+            background = roundedBackground(Color.rgb(16, 27, 43), dp(8))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        memoryCard.addView(memoryInput, sectionParams())
+        addButton(memoryCard, "Simpan catatan ke memori") {
+            val note = memoryInput.text.toString().trim()
+            if (note.isBlank()) {
+                memoryStatus.text = "Tulis dulu informasi yang ingin disimpan."
+            } else if (JarvisMemoryStore.saveText(this, note.take(100), note)) {
+                memoryInput.setText("")
+                updateAssistantCapabilitiesUi()
+            } else {
+                memoryStatus.text = "Catatan tidak berhasil disimpan."
+            }
+        }
+        addButton(memoryCard, "Tambahkan gambar / dokumen / audio / video") {
+            selectPersonalMemoryAttachment()
+        }
+        memoryStatus = addOutput(memoryCard, "Memori belum dimuat.")
+        addButton(memoryCard, "Hapus semua memori") {
+            AlertDialog.Builder(this)
+                .setTitle("Hapus seluruh memori Jarvis?")
+                .setMessage("Catatan dan referensi lampiran yang tersimpan akan dihapus dari memori lokal Jarvis.")
+                .setNegativeButton("Batal", null)
+                .setPositiveButton("Hapus") { _, _ ->
+                    JarvisMemoryStore.clear(this)
+                    updateAssistantCapabilitiesUi()
+                }
+                .show()
+        }
+        addOutput(
+            memoryCard,
+            "Lampiran disimpan sebagai referensi lokal beserta keterangan yang lu tulis. Di versi ini AI memakai catatan dan metadata lampiran; pemahaman isi gambar/audio secara otomatis memerlukan integrasi vision/audio cloud yang terpisah."
+        )
+        assistantPage.addView(memoryCard, sectionParams())
 
         // Divisi 2: WhatsApp.
         val whatsappPage = createSectionPage("whatsapp", "WhatsApp", "Pengelolaan pesan dan memori percakapan.")
@@ -790,6 +893,63 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun selectPersonalMemoryAttachment() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(
+                Intent.EXTRA_MIME_TYPES,
+                arrayOf("image/*", "application/pdf", "text/*", "audio/*", "video/*")
+            )
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        try {
+            startActivityForResult(intent, personalMemoryAttachmentRequestCode)
+        } catch (error: Exception) {
+            memoryStatus.text = "Pemilih file tidak tersedia: ${error.message ?: error.javaClass.simpleName}"
+        }
+    }
+
+    private fun updateAssistantCapabilitiesUi() {
+        if (!::contextAwarenessStatus.isInitialized) return
+        contextAwarenessStatus.text = JarvisProactiveContextStore.status(this)
+        contextAwarenessToggle.text = if (JarvisProactiveContextStore.isEnabled(this)) {
+            "Matikan pemahaman konteks"
+        } else {
+            "Aktifkan pemahaman konteks"
+        }
+        if (::contextGoalInput.isInitialized &&
+            contextGoalInput.text.toString() != JarvisProactiveContextStore.activeGoal(this)
+        ) {
+            contextGoalInput.setText(JarvisProactiveContextStore.activeGoal(this))
+        }
+        if (::memoryStatus.isInitialized) {
+            memoryStatus.text = "MEMORI AKTIF • ${JarvisMemoryStore.count(this)} catatan dan referensi lampiran tersimpan."
+        }
+    }
+
+    private fun openCalendarDraft(result: LocalCommandResult): String {
+        val times = result.actionPayload.split("|")
+        val begin = times.getOrNull(0)?.toLongOrNull()
+        val end = times.getOrNull(1)?.toLongOrNull()
+        if (begin == null || end == null) return "Waktu acara belum valid. Ulangi dengan tanggal dan jam yang jelas."
+        val intent = Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI).apply {
+            putExtra(CalendarContract.Events.TITLE, result.actionQuery)
+            putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
+            putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
+        }
+        return try {
+            if (intent.resolveActivity(packageManager) == null) {
+                "Tidak ada aplikasi kalender yang bisa membuka draft acara."
+            } else {
+                startActivity(intent)
+                "Draft kalender dibuka. Periksa nama acara, tanggal, dan jamnya, lalu tekan Simpan bila sudah benar."
+            }
+        } catch (error: Exception) {
+            "Gagal membuka kalender: ${error.message ?: error.javaClass.simpleName}"
+        }
+    }
+
     private fun requestScreenCapturePermission() {
         val manager = getSystemService(MediaProjectionManager::class.java)
         startActivityForResult(manager.createScreenCaptureIntent(), screenCaptureRequestCode)
@@ -798,6 +958,20 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated by Android; result API is retained for compatibility with the existing app")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == personalMemoryAttachmentRequestCode) {
+            if (resultCode == RESULT_OK && data?.data != null) {
+                val caption = memoryInput.text.toString()
+                val saved = JarvisMemoryStore.saveMedia(this, data.data!!, caption)
+                memoryStatus.text = if (saved) {
+                    memoryInput.setText("")
+                    "Lampiran dan keterangannya tersimpan di memori lokal."
+                } else {
+                    "Lampiran gagal disimpan. Coba pilih file lain."
+                }
+                updateAssistantCapabilitiesUi()
+            }
+            return
+        }
         if (requestCode != screenCaptureRequestCode) return
 
         if (resultCode == RESULT_OK && data != null) {
@@ -943,15 +1117,20 @@ class MainActivity : Activity() {
             var reply = ""
             var error: String? = null
             try {
-                val whatsappContext = if (historyQuestion && historyEnabled) {
-                    MessagingChatHistoryStore.buildRelevantContext(this, message)
-                } else {
-                    ""
+                val contextParts = mutableListOf<String>()
+                if (historyQuestion && historyEnabled) {
+                    val savedChats = MessagingChatHistoryStore.buildRelevantContext(this, message)
+                    if (savedChats.isNotBlank()) contextParts.add("RIWAYAT WHATSAPP:\\n$savedChats")
                 }
+                val personalMemory = JarvisMemoryStore.buildRelevantContext(this, message)
+                if (personalMemory.isNotBlank()) contextParts.add("MEMORI PRIBADI:\\n$personalMemory")
+                val activityContext = JarvisProactiveContextStore.buildContext(this)
+                if (activityContext.isNotBlank()) contextParts.add(activityContext)
+                val whatsappContext = contextParts.joinToString("\\n\\n")
                 if (whatsappContext.isNotBlank()) {
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) {
-                            cloudAiStatus.text = "Mengirim cuplikan riwayat WhatsApp yang relevan ke AI cloud..."
+                            cloudAiStatus.text = "Mengirim konteks yang relevan ke AI cloud..."
                         }
                     }
                 }
@@ -1269,6 +1448,14 @@ class MainActivity : Activity() {
                 }
             }
             "device_overview" -> collectDeviceOverview()
+            "memory_save" -> if (JarvisMemoryStore.saveText(this, result.actionQuery.take(100), result.actionQuery)) {
+                updateAssistantCapabilitiesUi()
+                "Oke, catatan itu gue simpan ke memori jangka panjang."
+            } else {
+                "Catatan gagal disimpan."
+            }
+            "calendar_event" -> openCalendarDraft(result)
+            "calendar_need_details" -> result.reply
             "screen_read" -> JarvisAccessibilityService.readScreen()
             "screen_scroll_down" -> if (JarvisAccessibilityService.scrollScreen(true)) "Layar digulir ke bawah." else "Aksesibilitas belum aktif atau layar tidak bisa digulir."
             "screen_scroll_up" -> if (JarvisAccessibilityService.scrollScreen(false)) "Layar digulir ke atas." else "Aksesibilitas belum aktif atau layar tidak bisa digulir."
