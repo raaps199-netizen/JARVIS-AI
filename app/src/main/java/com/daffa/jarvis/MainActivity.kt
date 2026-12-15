@@ -237,7 +237,7 @@ class MainActivity : Activity() {
         content.addView(screenCard, sectionParams())
 
         val voiceCard = makeCard()
-        addCardHeading(voiceCard, "Hey Jarvis", "Pilih Jarvis sebagai Default Assistant sekali. Android akan menjaga layanan standby.")
+        addCardHeading(voiceCard, "Hey Jarvis (diparkir)", "Fitur wake word sementara dinonaktifkan agar fokus ke pesan otomatis.")
         wakeWordStatus = addOutput(voiceCard, "Periksa status Default Assistant.")
         wakeWordButton = addButton(voiceCard, "Jadikan Default Assistant") { toggleHeyJarvis() }
         addOutput(voiceCard, "Wake word diproses lokal. Notifikasi foreground dan indikator mikrofon Android tetap terlihat saat standby.")
@@ -517,15 +517,9 @@ class MainActivity : Activity() {
 
     private fun updateWakeWordUi() {
         if (!::wakeWordButton.isInitialized || !::wakeWordStatus.isInitialized) return
-        val micGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val roleHeld = isAssistantRoleHeld()
-        wakeWordButton.text = if (roleHeld) "Default Assistant: AKTIF" else "Jadikan Default Assistant"
-        wakeWordButton.isEnabled = !roleHeld
-        wakeWordStatus.text = when {
-            !micGranted -> "Izin mikrofon belum diberikan."
-            roleHeld -> "Jarvis terpilih sebagai Default Assistant. Android menjaga layanan standby; ucapkan Hey Jarvis."
-            else -> "Belum menjadi Default Assistant. Pilih Jarvis satu kali untuk mengaktifkan standby otomatis."
-        }
+        wakeWordButton.text = "Wake Word sementara diparkir"
+        wakeWordButton.isEnabled = false
+        wakeWordStatus.text = "Wake word dimatikan sementara. Fokus pengembangan sekarang adalah pesan otomatis WhatsApp."
     }
 
     private fun handleAssistantIntent(incoming: Intent?) {
