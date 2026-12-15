@@ -297,9 +297,9 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
             val reply = try {
                 val savedContext = listOf(
                     JarvisMemoryStore.buildRelevantContext(context, message).takeIf { it.isNotBlank() }
-                        ?.let { "MEMORI PRIBADI:\\n$it" },
+                        ?.let { "MEMORI PRIBADI:\n$it" },
                     JarvisProactiveContextStore.buildContext(context).takeIf { it.isNotBlank() }
-                ).filterNotNull().joinToString("\\n\\n")
+                ).filterNotNull().joinToString("\n\n")
                 cloudAi.generate(message, historySnapshot, savedContext)
             } catch (error: Exception) {
                 "Gue gagal memproses perintah: ${error.message ?: error.javaClass.simpleName}"
