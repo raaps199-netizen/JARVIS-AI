@@ -296,6 +296,7 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
         executor.execute {
             val reply = try {
                 val savedContext = listOf(
+                    JarvisSelfAwareness.buildProfile(context),
                     JarvisMemoryStore.buildRelevantContext(context, message).takeIf { it.isNotBlank() }
                         ?.let { "MEMORI PRIBADI:\n$it" },
                     JarvisProactiveContextStore.buildContext(context).takeIf { it.isNotBlank() }
@@ -330,6 +331,7 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
                 }
             }
             "device_overview" -> collectDeviceOverview()
+            "self_awareness" -> JarvisSelfAwareness.buildProfile(context)
             "memory_save" -> if (JarvisMemoryStore.saveText(context, result.actionQuery.take(100), result.actionQuery)) {
                 "Oke, catatan itu gue simpan ke memori jangka panjang."
             } else {
