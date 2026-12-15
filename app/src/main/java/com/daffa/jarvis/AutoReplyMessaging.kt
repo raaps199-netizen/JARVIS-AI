@@ -495,15 +495,19 @@ data class OneTimeWhatsAppMessage(
 
 object MessagingOneTimeSendParser {
     fun looksLikeOneTimeSend(text: String): Boolean {
-        val value = text.lowercase()
-        val sendVerb = listOf("kirim pesan", "kirimkan pesan", "kirim chat", "kirimkan chat")
-            .any(value::contains)
+        val value = " " + text.lowercase().replace(Regex("\\s+"), " ").trim() + " "
         val channel = Regex("\\b(?:wa|whatsapp)\\b").containsMatchIn(value)
-        val destination = Regex("\\bke\\s+(?:wa|whatsapp)\\b|\\bvia\\s+(?:wa|whatsapp)\\b")
+        val sendVerb = listOf(
+            " kirim pesan ", " kirimkan pesan ", " kirim chat ", " kirimkan chat ",
+            " balas ", " bales ", " chat ", " hubungi "
+        ).any { value.contains(it) }
+        val destination = Regex("\\b(?:ke|di|lewat|via)\\s+(?:wa|whatsapp)\\b")
             .containsMatchIn(value)
-        val contentMarker = listOf(" bilang ", " bilang kalau ", " bilang kalo ", " sampaikan ", " tulis ")
-            .any { value.contains(it) }
-        return sendVerb && channel && destination && contentMarker
+        val contentMarker = listOf(
+            " bilang ", " bilang kalau ", " bilang kalo ", " sampaikan ",
+            " tulis ", " dengan pesan ", " kasih tau ", " kasih tahu "
+        ).any { value.contains(it) }
+        return channel && sendVerb && destination && contentMarker
     }
 
     fun parse(engine: CloudAiEngine, instruction: String): OneTimeWhatsAppMessage? {
@@ -515,7 +519,8 @@ Return exactly one JSON object:
 Rules:
 - This is a one-time message to send NOW. Do NOT create an auto-reply rule.
 - Keep slash-separated names such as "celinealya/celine" together as one recipient hint because they may be aliases for one contact. Do not split them into multiple recipients.
-- Turn the owner's intended content into a natural, concise message.
+- If the owner did not put the desired message inside quotation marks, compose a natural, concise message using your own wording. Do not copy the instruction phrase literally.
+- If the owner enclosed the desired message in quotation marks, preserve the entire quoted message exactly, including casing and punctuation. Remove only the outer quote characters.
 - Convert first-person owner wording to transparent third-person wording when needed. Example: "bilang kalo gw mau tidur" becomes "Daffa mau tidur sekarang."
 - Do not add reasons, promises, or details not supplied by the owner.
 - If recipient or message content is unclear, return empty strings.

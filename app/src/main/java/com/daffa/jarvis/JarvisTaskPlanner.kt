@@ -16,7 +16,8 @@ object JarvisTaskPlanner {
             Time zone: $zone
             Understand the user's intent. Never claim execution.
             Return exactly one JSON object, without Markdown:
-            {"mode":"chat|action|clarify","reply":"short natural Indonesian","actions":[
+            {"mode":"action","reply":"short natural Indonesian","actions":[
+              "Allowed mode values: chat, action, clarify."
               {"type":"open_app","app":"YouTube"},
               {"type":"youtube_search","query":"search terms"},
               {"type":"web_search","query":"search terms"},
