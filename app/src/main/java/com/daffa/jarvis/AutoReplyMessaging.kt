@@ -352,9 +352,15 @@ object SmartCallEscalationStore {
         context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
             .getBoolean(MODE_KEY, false)
 
+    @Synchronized
     fun setRelaxModeEnabled(context: android.content.Context, enabled: Boolean) {
-        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
-            .edit().putBoolean(MODE_KEY, enabled).apply()
+        val preferences = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+        val editor = preferences.edit()
+        // Start with a clean five-minute timer whenever the mode changes.
+        preferences.all.keys
+            .filter { it.startsWith(SESSION_PREFIX) || it.startsWith(MESSAGES_PREFIX) }
+            .forEach { editor.remove(it) }
+        editor.putBoolean(MODE_KEY, enabled).apply()
     }
 
     @Synchronized
@@ -605,13 +611,16 @@ Rules:
             callAction == "accepted" && invited -> {
                 val volumeResult = raiseRingVolumeToMaximum()
                 if (volumeResult.success) {
+                    // Consent is recorded even if WhatsApp no longer exposes Quick Reply.
+                    // The ringtone remains at maximum until the owner changes it manually.
+                    SmartCallEscalationStore.markAccepted(this, sender)
                     val confirmation = "Siap, volume nada dering panggilan Daffa sudah dinaikkan ke 100%. Silakan telepon sekarang."
                     if (sendNotificationReply(sbn, confirmation)) {
-                        SmartCallEscalationStore.markAccepted(this, sender)
                         markHandled(sbn, sender, message)
                         MessagingConversationMemory.recordExchange(this, sender, message, confirmation)
                         MessagingReplyDiagnostics.record(this, "Kontak setuju menelepon • dering 100%", sender)
                     } else {
+                        markHandled(sbn, sender, message)
                         MessagingReplyDiagnostics.record(this, "Dering 100% • balasan konfirmasi gagal", sender)
                         notifyOwner(
                             "Volume dering dinaikkan",
