@@ -207,7 +207,7 @@ class MainActivity : Activity() {
         }
         addOutput(
             messagingCard,
-            "Mode Santai: setelah percakapan pribadi berjalan minimal 5 menit dan setidaknya 3 pesan masuk, Jarvis dapat menawarkan panggilan. Volume dering dinaikkan ke maksimum hanya setelah kontak menyetujui, lalu tetap maksimum sampai lu ubah sendiri."
+            "Mode Santai: setelah percakapan pribadi berjalan minimal 5 menit dan setidaknya 3 pesan masuk, Jarvis dapat menawarkan panggilan. Volume dering dinaikkan ke maksimum hanya setelah kontak menyetujui, lalu tetap maksimum sampai lu ubah sendiri. Mode senyap, getar, atau Jangan Ganggu tetap dihormati."
         )
         messagingRulesOutput = addOutput(messagingCard, "Belum ada aturan balasan otomatis.")
         messagingDiagnosticsOutput = addOutput(messagingCard, "Diagnostik: belum ada event.")
@@ -595,7 +595,7 @@ class MainActivity : Activity() {
             return
         }
         val lowerMessage = message.lowercase()
-        val compactCommand = lowerMessage.replace(Regex("[^\\p{L}\\p{N}\\s]"), " ").replace(Regex("\\s+"), " ").trim()
+        val compactCommand = lowerMessage.replace(Regex("[^\\p{L}\\p{N}\\s]"), " ").replace(Regex("\\s+"), " ").trim().removePrefix("jarvis ").removeSuffix(" ya").trim()
         val enableRelaxMode = listOf(
             "aktifkan mode santai", "nyalakan mode santai", "mode santai on",
             "gw lagi mode santai", "gue lagi mode santai", "saya sedang mode santai",
