@@ -950,7 +950,7 @@ class JarvisMessagingListenerService : NotificationListenerService() {
         val hasAutoReplyRule = autoReplyEnabled &&
             (MessagingActivityStatusStore.activeRule(this) != null ||
                 MessagingReplyRuleStore.find(this, sender) != null)
-        if (approvalAssistantEnabled && !relaxModeEnabled && !hasAutoReplyRule) {
+        if (approvalAssistantEnabled && !hasAutoReplyRule) {
             if (MessagingApprovalAssistantStore.claimPrompt(this, sbn.packageName, sender, message)) {
                 worker.execute {
                     postApprovalNotification(
@@ -960,7 +960,9 @@ class JarvisMessagingListenerService : NotificationListenerService() {
                     )
                 }
             }
-            return
+            // Keep Smart Call processing alive when Relax Mode is enabled.
+            // Approval prompting must not be suppressed by Relax Mode.
+            if (!relaxModeEnabled) return
         }
 
         // History capture is independent from auto-reply and Smart Call.
