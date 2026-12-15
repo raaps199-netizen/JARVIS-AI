@@ -16,8 +16,10 @@ object JarvisTaskPlanner {
             Time zone: $zone
             Understand the user's intent. Never claim execution.
             Return exactly one JSON object, without Markdown:
-            {"mode":"action","reply":"short natural Indonesian","actions":[
-              "Allowed mode values: chat, action, clarify."
+            Example action plan:
+            {"mode":"action","reply":"Sedang membuka YouTube.","actions":[{"type":"open_app","app":"YouTube"}]}
+            Allowed mode values: chat, action, clarify.
+            Action schemas:
               {"type":"open_app","app":"YouTube"},
               {"type":"youtube_search","query":"search terms"},
               {"type":"web_search","query":"search terms"},
@@ -31,6 +33,7 @@ object JarvisTaskPlanner {
             - Compose message wording yourself when the user requests a message without quoted text.
             - Preserve quoted message wording exactly and set verbatim=true.
             - A one-time message is not an auto-reply rule.
+            - For an alarm/wake-up routine, set stream=alarm for the alarm volume; use stream=music only when adjusting media playback volume.
             - Scheduled tasks require an explicit future datetime with the local UTC offset above. Resolve relative dates from the current time. Never guess a missing time.
             - A fully powered-off phone cannot be powered on by this app.
             - Do not invent installed apps, contacts, permissions, or capabilities.

@@ -1346,7 +1346,30 @@ class MainActivity : Activity() {
                 val label = JarvisRoutineScheduler.schedule(this, action)
                 "Tugas '" + label + "' berhasil dijadwalkan. HP harus tetap menyala. Ketika waktunya tiba, Jarvis mengubah volume dan menampilkan notifikasi untuk membuka aplikasi/video."
             }
-            "whatsapp_send" -> "Pesan WhatsApp harus lewat pratinjau penerima dan teks sebelum dikirim."
+            "whatsapp_send" -> {
+                val recipient = action.optString("recipient").trim()
+                val message = action.optString("message").trim()
+                require(recipient.isNotBlank()) { "Nama kontak belum jelas." }
+                require(message.isNotBlank()) { "Isi pesan belum tersedia." }
+                val primary = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, message)
+                    setPackage("com.whatsapp")
+                }
+                val fallback = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, message)
+                    setPackage("com.whatsapp.w4b")
+                }
+                val sendIntent = when {
+                    primary.resolveActivity(packageManager) != null -> primary
+                    fallback.resolveActivity(packageManager) != null -> fallback
+                    else -> throw IllegalStateException("WhatsApp tidak ditemukan.")
+                }
+                startActivity(sendIntent)
+                "WhatsApp dibuka dengan pesan terisi untuk kontak: " + recipient +
+                    ". Pilih kontak yang benar dan tekan Kirim. Pesan belum terkirim."
+            }
             else -> "Tindakan '" + action.optString("type") + "' belum tersedia di executor Android."
         }
     }
