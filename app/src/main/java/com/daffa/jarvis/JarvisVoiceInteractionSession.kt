@@ -17,6 +17,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
+import android.provider.CalendarContract
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -294,7 +295,12 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
         val historySnapshot = synchronized(history) { history.toList() }
         executor.execute {
             val reply = try {
-                cloudAi.generate(message, historySnapshot)
+                val savedContext = listOf(
+                    JarvisMemoryStore.buildRelevantContext(context, message).takeIf { it.isNotBlank() }
+                        ?.let { "MEMORI PRIBADI:\\n$it" },
+                    JarvisProactiveContextStore.buildContext(context).takeIf { it.isNotBlank() }
+                ).filterNotNull().joinToString("\\n\\n")
+                cloudAi.generate(message, historySnapshot, savedContext)
             } catch (error: Exception) {
                 "Gue gagal memproses perintah: ${error.message ?: error.javaClass.simpleName}"
             }
@@ -324,12 +330,39 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
                 }
             }
             "device_overview" -> collectDeviceOverview()
+            "memory_save" -> if (JarvisMemoryStore.saveText(context, result.actionQuery.take(100), result.actionQuery)) {
+                "Oke, catatan itu gue simpan ke memori jangka panjang."
+            } else {
+                "Catatan gagal disimpan."
+            }
+            "calendar_event" -> createCalendarDraft(result)
+            "calendar_need_details" -> result.reply
             "screen_read" -> JarvisAccessibilityService.readScreen()
             "screen_scroll_down" -> if (JarvisAccessibilityService.scrollScreen(true)) "Layar digulir ke bawah." else "Aksesibilitas belum aktif atau layar tidak bisa digulir."
             "screen_scroll_up" -> if (JarvisAccessibilityService.scrollScreen(false)) "Layar digulir ke atas." else "Aksesibilitas belum aktif atau layar tidak bisa digulir."
             "screen_back" -> if (JarvisAccessibilityService.goBack()) "Kembali." else "Aksesibilitas belum aktif."
             "screen_click" -> if (JarvisAccessibilityService.clickText(result.actionQuery)) "Elemen diketuk: ${result.actionQuery}." else "Elemen tidak ditemukan atau tidak bisa diketuk."
             else -> result.reply
+        }
+    }
+
+    private fun createCalendarDraft(result: LocalCommandResult): String {
+        val values = result.actionPayload.split("|")
+        val begin = values.getOrNull(0)?.toLongOrNull()
+        val end = values.getOrNull(1)?.toLongOrNull()
+        if (begin == null || end == null) return "Waktu acara belum valid. Ulangi dengan tanggal dan jam yang jelas."
+
+        val intent = Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI).apply {
+            putExtra(CalendarContract.Events.TITLE, result.actionQuery)
+            putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
+            putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
+        }
+        return try {
+            hide()
+            startVoiceActivity(intent)
+            "Draft kalender dibuka. Periksa nama acara, tanggal, dan jamnya, lalu tekan Simpan bila sudah benar."
+        } catch (error: Exception) {
+            "Gagal membuka kalender: ${error.message ?: error.javaClass.simpleName}"
         }
     }
 
