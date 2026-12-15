@@ -15,6 +15,7 @@ class JarvisVoiceInteractionService : VoiceInteractionService() {
         const val ACTION_WAKE_WORD_DETECTED = "com.daffa.jarvis.INTERNAL_WAKE_WORD_DETECTED"
         const val ACTION_RESUME_WAKE_WORD = "com.daffa.jarvis.INTERNAL_RESUME_WAKE_WORD"
         private const val TAG = "JarvisAssistant"
+        private const val WAKE_WORD_ENABLED = false
     }
 
     private var receiverRegistered = false
@@ -56,6 +57,11 @@ class JarvisVoiceInteractionService : VoiceInteractionService() {
     }
 
     private fun startWakeWordService() {
+        if (!WAKE_WORD_ENABLED) {
+            stopService(Intent(this, JarvisWakeWordService::class.java))
+            Log.i(TAG, "Wake word is paused while messaging automation is prioritized.")
+            return
+        }
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             Log.w(TAG, "Microphone permission has not been granted; wake word remains paused.")
             return
