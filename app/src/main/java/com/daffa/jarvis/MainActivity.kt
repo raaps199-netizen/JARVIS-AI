@@ -53,6 +53,8 @@ class MainActivity : Activity() {
     private lateinit var messagingAutoReplyStatus: TextView
     private lateinit var messagingRulesOutput: TextView
     private lateinit var messagingDiagnosticsOutput: TextView
+    private lateinit var messagingHistoryStatus: TextView
+    private lateinit var messagingHistoryToggle: Button
     private lateinit var smartCallModeStatus: TextView
     private lateinit var smartCallModeToggle: Button
     private lateinit var messagingAutoReplyToggle: Button
@@ -210,6 +212,19 @@ class MainActivity : Activity() {
             "Mode Santai: setelah percakapan pribadi berjalan minimal 5 menit dan setidaknya 3 pesan masuk, Jarvis dapat menawarkan panggilan. Volume dering dinaikkan ke maksimum hanya setelah kontak menyetujui, lalu tetap maksimum sampai lu ubah sendiri. Mode senyap, getar, atau Jangan Ganggu tetap dihormati."
         )
         messagingRulesOutput = addOutput(messagingCard, "Belum ada aturan balasan otomatis.")
+        messagingHistoryStatus = addOutput(messagingCard, "Arsip riwayat WhatsApp belum aktif.")
+        messagingHistoryToggle = addButton(messagingCard, "Mulai simpan riwayat chat") {
+            toggleMessagingHistory()
+        }
+        addButton(messagingCard, "Hapus arsip riwayat chat") {
+            MessagingChatHistoryStore.clear(this)
+            updateMessagingUi()
+            messagingHistoryStatus.text = "Arsip riwayat chat lokal sudah dihapus."
+        }
+        addOutput(
+            messagingCard,
+            "Arsip hanya menangkap pesan WhatsApp pribadi yang muncul di notifikasi setelah diaktifkan, plus balasan yang dikirim Jarvis. Chat grup, pesan lama, dan pesan keluar yang lu ketik manual belum tentu tercatat. Arsip disimpan lokal; saat lu bertanya tentang chat, cuplikan relevan dikirim ke AI cloud untuk dijawab."
+        )
         messagingDiagnosticsOutput = addOutput(messagingCard, "Diagnostik: belum ada event.")
         addButton(messagingCard, "Refresh diagnostik") { updateMessagingUi() }
         addButton(messagingCard, "Atur akses notifikasi Android") { openNotificationAccessSettings() }
@@ -654,6 +669,29 @@ class MainActivity : Activity() {
             return
         }
         if (handleLocalCommand(message)) return
+
+        val historyQuestion = MessagingChatHistoryStore.isHistoryRelatedQuery(this, message)
+        val historyEnabled = MessagingChatHistoryStore.isEnabled(this)
+        if (historyQuestion && !historyEnabled) {
+            val localReply = "Arsip riwayat WhatsApp belum diaktifkan. Aktifkan tombol 'Mulai simpan riwayat chat' di bagian WhatsApp dulu. Jarvis hanya bisa mengingat pesan sejak fitur itu aktif."
+            aiHistory.add(message to localReply)
+            while (aiHistory.size > 6) aiHistory.removeAt(0)
+            latestCloudReply = localReply
+            cloudAiOutput.text = renderAiHistory()
+            cloudAiOutput.visibility = View.VISIBLE
+            cloudAiStatus.text = localReply
+            return
+        }
+        if (historyQuestion && MessagingChatHistoryStore.messageCount(this) == 0) {
+            val localReply = "Belum ada pesan WhatsApp yang tersimpan. Pastikan Akses Notifikasi Jarvis aktif dan arsip riwayat dinyalakan, lalu tunggu pesan baru masuk."
+            aiHistory.add(message to localReply)
+            while (aiHistory.size > 6) aiHistory.removeAt(0)
+            latestCloudReply = localReply
+            cloudAiOutput.text = renderAiHistory()
+            cloudAiOutput.visibility = View.VISIBLE
+            cloudAiStatus.text = localReply
+            return
+        }
         if (!cloudAiEngine.hasAccessKey) {
             cloudAiStatus.text = "Simpan Worker access key terlebih dahulu."
             return
@@ -668,7 +706,19 @@ class MainActivity : Activity() {
             var reply = ""
             var error: String? = null
             try {
-                reply = cloudAiEngine.generate(message, historySnapshot)
+                val whatsappContext = if (historyQuestion && historyEnabled) {
+                    MessagingChatHistoryStore.buildRelevantContext(this, message)
+                } else {
+                    ""
+                }
+                if (whatsappContext.isNotBlank()) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            cloudAiStatus.text = "Mengirim cuplikan riwayat WhatsApp yang relevan ke AI cloud..."
+                        }
+                    }
+                }
+                reply = cloudAiEngine.generate(message, historySnapshot, whatsappContext)
             } catch (failure: Exception) {
                 error = failure.message ?: failure.javaClass.simpleName
             }
@@ -785,6 +835,17 @@ class MainActivity : Activity() {
         updateMessagingUi()
     }
 
+    private fun toggleMessagingHistory() {
+        val enabled = MessagingChatHistoryStore.isEnabled(this)
+        if (!enabled && !hasNotificationListenerAccess()) {
+            messagingHistoryStatus.text = "Aktifkan akses notifikasi Jarvis di Pengaturan Android dulu, lalu tekan tombol arsip lagi."
+            openNotificationAccessSettings()
+            return
+        }
+        MessagingChatHistoryStore.setEnabled(this, !enabled)
+        updateMessagingUi()
+    }
+
     private fun toggleMessagingAutoReply() {
         if (MessagingReplyRuleStore.all(this).isEmpty()) {
             messagingAutoReplyStatus.text = "Belum ada aturan. Tulis instruksi auto-reply di chat Jarvis terlebih dahulu."
@@ -824,6 +885,18 @@ class MainActivity : Activity() {
             }
         }
         messagingAutoReplyToggle.text = if (enabled) "Matikan auto-reply" else "Aktifkan auto-reply"
+
+        val historyEnabled = MessagingChatHistoryStore.isEnabled(this)
+        val archivedCount = MessagingChatHistoryStore.messageCount(this)
+        messagingHistoryStatus.text = when {
+            historyEnabled && !hasAccess ->
+                "ARSIP RIWAYAT AKTIF • Akses notifikasi perlu diaktifkan kembali. Tersimpan: $archivedCount pesan."
+            historyEnabled ->
+                "ARSIP RIWAYAT AKTIF • Menyimpan pesan WhatsApp pribadi dari notifikasi. Tersimpan: $archivedCount pesan."
+            else ->
+                "ARSIP RIWAYAT MATI • Tidak ada pesan baru yang disimpan. Arsip yang sudah ada tetap tersimpan."
+        }
+        messagingHistoryToggle.text = if (historyEnabled) "Matikan arsip riwayat chat" else "Mulai simpan riwayat chat"
         messagingDiagnosticsOutput.text = "Diagnostik terakhir: " + MessagingReplyDiagnostics.latest(this)
         val relaxMode = SmartCallEscalationStore.isRelaxModeEnabled(this)
         smartCallModeStatus.text = when {
