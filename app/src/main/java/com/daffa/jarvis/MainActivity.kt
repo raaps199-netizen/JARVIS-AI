@@ -151,6 +151,10 @@ class MainActivity : Activity() {
         }
         backHomeButton = addButton(navigation, "← Beranda") { showSection("home") }.apply {
             visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                dp(42)
+            ).apply { bottomMargin = 0 }
         }
         pageTitle = TextView(this).apply {
             text = "Beranda"
@@ -539,8 +543,8 @@ class MainActivity : Activity() {
 
     private fun makeCard(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = roundedBackground(Color.rgb(21, 30, 48), dp(18))
-        setPadding(dp(16), dp(16), dp(16), dp(16))
+        background = roundedBackground(Color.rgb(27, 39, 56), dp(11))
+        setPadding(dp(14), dp(14), dp(14), dp(14))
     }
 
     private fun sectionParams() = LinearLayout.LayoutParams(
@@ -551,15 +555,15 @@ class MainActivity : Activity() {
     private fun addCardHeading(parent: LinearLayout, title: String, subtitle: String) {
         parent.addView(TextView(this).apply {
             text = title
-            textSize = 19f
+            textSize = 16f
             setTextColor(Color.WHITE)
             typeface = android.graphics.Typeface.DEFAULT_BOLD
         }, sectionParams())
         parent.addView(TextView(this).apply {
             text = subtitle
             textSize = 12f
-            setTextColor(Color.rgb(151, 168, 195))
-            setPadding(0, 0, 0, dp(10))
+            setTextColor(Color.rgb(166, 179, 197))
+            setPadding(0, 0, 0, dp(6))
         }, sectionParams())
     }
 
@@ -1209,8 +1213,8 @@ class MainActivity : Activity() {
         return TextView(this).apply {
             text = initial
             textSize = 13f
-            setTextColor(Color.rgb(191, 203, 224))
-            setPadding(dp(2), dp(8), dp(2), dp(8))
+            setTextColor(Color.rgb(190, 200, 214))
+            setPadding(dp(2), dp(5), dp(2), dp(5))
             parent.addView(this, matchWidth())
         }
     }
@@ -1219,10 +1223,11 @@ class MainActivity : Activity() {
         val button = Button(this).apply {
             text = label
             isAllCaps = false
-            textSize = 14f
+            textSize = 13f
+            minHeight = dp(44)
             setTextColor(Color.WHITE)
-            background = roundedBackground(Color.rgb(48, 91, 160), dp(12))
-            setPadding(dp(12), dp(5), dp(12), dp(5))
+            background = roundedBackground(Color.rgb(55, 72, 94), dp(8))
+            setPadding(dp(12), dp(6), dp(12), dp(6))
             setOnClickListener { action() }
         }
         parent.addView(button, sectionParams())
