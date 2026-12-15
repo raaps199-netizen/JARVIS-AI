@@ -1,0 +1,79 @@
+package com.daffa.jarvis
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.OffsetDateTime
+import java.time.ZoneId
+
+data class JarvisTaskPlan(val mode: String, val reply: String, val actions: List<JSONObject>)
+
+object JarvisTaskPlanner {
+    fun buildPrompt(userRequest: String): String {
+        val now = OffsetDateTime.now().toString()
+        val zone = ZoneId.systemDefault().id
+        return """
+            JARVIS CENTRAL COMMAND PLANNER
+            Current local date/time: $now
+            Time zone: $zone
+            Understand the user's intent. Never claim execution.
+            Return exactly one JSON object, without Markdown:
+            {"mode":"chat|action|clarify","reply":"short natural Indonesian","actions":[
+              {"type":"open_app","app":"YouTube"},
+              {"type":"youtube_search","query":"search terms"},
+              {"type":"web_search","query":"search terms"},
+              {"type":"set_volume","stream":"music","percent":75},
+              {"type":"whatsapp_send","recipient":"contact","message":"composed text","verbatim":false},
+              {"type":"schedule_routine","datetime":"ISO-8601 with UTC offset","label":"task name","tasks":[{"type":"youtube_search","query":"..."},{"type":"set_volume","stream":"music","percent":100}]}
+            ]}
+            Rules:
+            - Ordinary questions use mode=chat and empty actions. Device actions use mode=action.
+            - Missing key details or ambiguous recipients use mode=clarify and ask one short question.
+            - Compose message wording yourself when the user requests a message without quoted text.
+            - Preserve quoted message wording exactly and set verbatim=true.
+            - A one-time message is not an auto-reply rule.
+            - Scheduled tasks require an explicit future datetime with the local UTC offset above. Resolve relative dates from the current time. Never guess a missing time.
+            - A fully powered-off phone cannot be powered on by this app.
+            - Do not invent installed apps, contacts, permissions, or capabilities.
+            - Require user confirmation for sending messages, calling, deleting/moving files, changing settings, and multi-step routines.
+            - Never output code, shell commands, arbitrary intents, or unlisted action types.
+            - Keep reply concise and escape JSON strings correctly.
+            USER REQUEST:
+            $userRequest
+        """.trimIndent()
+    }
+
+    fun parse(raw: String): JarvisTaskPlan? {
+        val body = extractObject(raw) ?: return null
+        return try {
+            val root = JSONObject(body)
+            val mode = root.optString("mode").lowercase().ifBlank { return null }
+            if (mode !in setOf("chat", "action", "clarify")) return null
+            val array = root.optJSONArray("actions") ?: JSONArray()
+            val actions = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                .filter { it.optString("type").isNotBlank() }
+            JarvisTaskPlan(mode, root.optString("reply").trim(), actions)
+        } catch (_: Exception) { null }
+    }
+
+    private fun extractObject(raw: String): String? {
+        val start = raw.indexOf('{')
+        if (start < 0) return null
+        var depth = 0
+        var quoted = false
+        var escaped = false
+        for (i in start until raw.length) {
+            val c = raw[i]
+            if (quoted) {
+                when {
+                    escaped -> escaped = false
+                    c == '\\' -> escaped = true
+                    c == '"' -> quoted = false
+                }
+            } else when (c) {
+                '"' -> quoted = true
+                '{' -> depth++
+                '}' -> if (--depth == 0) return raw.substring(start, i + 1)
+            }
+        }
+        return null
+    }
+}

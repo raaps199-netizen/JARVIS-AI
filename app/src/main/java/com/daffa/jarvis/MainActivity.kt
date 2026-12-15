@@ -2,6 +2,7 @@ package com.daffa.jarvis
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlarmManager
 import android.app.ActivityManager
 import android.app.role.RoleManager
 import android.content.Intent
@@ -17,7 +18,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
+import android.media.AudioManager
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -79,6 +82,7 @@ class MainActivity : Activity() {
     private val autoReplyNotificationRequestCode = 1006
     private val approvalNotificationRequestCode = 1007
     private var cloudAiBusy = false
+    private var centralCommandStatus: TextView? = null
     private val aiHistory = mutableListOf<Pair<String, String>>()
     private var latestCloudReply = ""
     private val requestCode = 1001
@@ -194,6 +198,33 @@ class MainActivity : Activity() {
         addOutput(overview, "AI cloud: " + if (cloudAiEngine.hasAccessKey) "konfigurasi tersimpan" else "access key belum disimpan")
         addOutput(overview, "WhatsApp: kelola arsip lokal, auto-reply, dan Mode Santai.")
         home.addView(overview, sectionParams())
+
+        val commandCard = makeCard()
+        addCardHeading(commandCard, "Pusat perintah", "Tulis atau ucapkan kebutuhan lu. Jarvis memilih fitur dan memeriksa hasilnya.")
+        val homeCommandInput = EditText(this).apply {
+            hint = "Contoh: cari video fisika di YouTube..."
+            textSize = 14f
+            minLines = 2
+            maxLines = 4
+            gravity = Gravity.TOP or Gravity.START
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.rgb(145, 158, 177))
+            background = roundedBackground(Color.rgb(16, 27, 43), dp(8))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        commandCard.addView(homeCommandInput, sectionParams())
+        centralCommandStatus = addOutput(commandCard, "Siap menerima perintah. Tindakan penting akan dimintai konfirmasi.")
+        addButton(commandCard, "Jalankan perintah") {
+            val command = homeCommandInput.text.toString().trim()
+            if (command.isBlank()) centralCommandStatus?.text = "Tulis dulu perintahnya."
+            else {
+                centralCommandStatus?.text = "Sedang memahami perintah..."
+                sendToCloudAi(command)
+                homeCommandInput.setText("")
+            }
+        }
+        home.addView(commandCard, sectionParams())
+
         addDivisionRow(
             home,
             "Percakapan AI", "Chat dan tanya jawab dengan Jarvis.", "chat",
@@ -1133,12 +1164,14 @@ class MainActivity : Activity() {
         }
 
         cloudAiBusy = true
-        cloudAiStatus.text = "Menghubungkan ke Cloudflare Workers AI..."
+        centralCommandStatus?.text = "AI sedang memahami perintah..."
+        cloudAiStatus.text = "Menghubungkan ke pusat AI Jarvis..."
         cloudAiOutput.text = renderAiHistory(message, "Menghubungkan ke AI cloud...")
         scrollConversationToBottom()
         val historySnapshot = aiHistory.toList()
         backgroundExecutor.execute {
             var reply = ""
+            var plannedTaskPlan: JarvisTaskPlan? = null
             var error: String? = null
             try {
                 val contextParts = mutableListOf<String>()
@@ -1159,18 +1192,27 @@ class MainActivity : Activity() {
                         }
                     }
                 }
-                reply = cloudAiEngine.generate(message, historySnapshot, whatsappContext)
+                val plannerResponse = cloudAiEngine.generate(
+                    JarvisTaskPlanner.buildPrompt(message), historySnapshot, whatsappContext
+                )
+                plannedTaskPlan = JarvisTaskPlanner.parse(plannerResponse)
+                if (plannedTaskPlan == null) reply = cloudAiEngine.generate(message, historySnapshot, whatsappContext)
+                else reply = plannedTaskPlan?.reply.orEmpty()
             } catch (failure: Exception) {
                 error = failure.message ?: failure.javaClass.simpleName
             }
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
                     cloudAiBusy = false
+                    if (error == null && plannedTaskPlan != null && plannedTaskPlan!!.actions.isNotEmpty()) {
+                        presentCentralPlan(message, plannedTaskPlan!!)
+                        return@runOnUiThread
+                    }
                     if (error == null && reply.isNotBlank()) {
                         aiHistory.add(message to reply)
                         while (aiHistory.size > 6) aiHistory.removeAt(0)
                         latestCloudReply = reply
-                        cloudAiStatus.text = "Cloudflare Workers AI berhasil menjawab (${reply.length} karakter)."
+                        cloudAiStatus.text = "Pusat AI Jarvis selesai memproses perintah."
                         val visibleHistory = aiHistory.takeLast(6).joinToString("\n\n") { (user, assistant) ->
                             "Kamu: $user\n\nJarvis: $assistant"
                         }
@@ -1178,6 +1220,7 @@ class MainActivity : Activity() {
                             "Kamu: $message\n\nJarvis: $reply"
                         }
                         cloudAiOutput.visibility = View.VISIBLE
+                        centralCommandStatus?.text = reply
                         cloudAiOutput.invalidate()
                         scrollConversationToBottom()
                         if (fishAutoReadEnabled) {
@@ -1191,6 +1234,135 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun presentCentralPlan(userMessage: String, plan: JarvisTaskPlan) {
+        val summary = plan.actions.joinToString("\n") { summarizeCentralAction(it) }
+        val confirmationNeeded = plan.actions.size > 1 || plan.actions.any {
+            it.optString("type").lowercase() in setOf("set_volume", "schedule_routine", "whatsapp_send")
+        }
+        if (!confirmationNeeded) executeCentralPlan(userMessage, plan)
+        else AlertDialog.Builder(this)
+            .setTitle("Konfirmasi tindakan Jarvis")
+            .setMessage((if (plan.reply.isNotBlank()) plan.reply + "\n\n" else "") +
+                summary + "\n\nBelum ada tindakan yang dijalankan.")
+            .setNegativeButton("Batal") { _, _ ->
+                recordCentralResult(userMessage, "Dibatalkan. Belum ada tindakan yang dijalankan.")
+            }
+            .setPositiveButton("Jalankan") { _, _ -> executeCentralPlan(userMessage, plan) }
+            .show()
+    }
+
+    private fun summarizeCentralAction(action: org.json.JSONObject): String {
+        return when (action.optString("type").lowercase()) {
+            "open_app" -> "• Buka aplikasi: " + action.optString("app")
+            "youtube_search" -> "• Cari di YouTube: " + action.optString("query")
+            "web_search" -> "• Cari di web: " + action.optString("query")
+            "set_volume" -> "• Ubah volume " + action.optString("stream", "music") + " ke " + action.optInt("percent", 100) + "%"
+            "schedule_routine" -> {
+                val tasks = action.optJSONArray("tasks") ?: org.json.JSONArray()
+                val detail = (0 until tasks.length()).mapNotNull { tasks.optJSONObject(it) }
+                    .joinToString("; ") { summarizeCentralAction(it).removePrefix("• ") }
+                "• Jadwalkan " + action.optString("label", "tugas Jarvis") + " pada " +
+                    action.optString("datetime") + ": " + detail
+            }
+            "whatsapp_send" -> "• Siapkan pesan WhatsApp untuk " + action.optString("recipient")
+            else -> "• Tindakan belum didukung: " + action.optString("type")
+        }
+    }
+
+    private fun executeCentralPlan(userMessage: String, plan: JarvisTaskPlan) {
+        val results = mutableListOf<String>()
+        for (action in plan.actions) {
+            try { results.add(executeCentralAction(action)) }
+            catch (error: Exception) { results.add("Gagal: " + (error.message ?: error.javaClass.simpleName)) }
+        }
+        recordCentralResult(userMessage, results.joinToString("\n").ifBlank { "Tidak ada tindakan yang dijalankan." })
+    }
+
+    private fun executeCentralAction(action: org.json.JSONObject): String {
+        return when (action.optString("type").lowercase()) {
+            "open_app" -> {
+                val query = action.optString("app").trim()
+                val matches = installedApps.filter {
+                    it.label.equals(query, true) || it.packageName.equals(query, true) || it.label.contains(query, true)
+                }
+                if (matches.size != 1) "Aplikasi '" + query + "' tidak bisa dipastikan."
+                else {
+                    val app = matches.first()
+                    val launch = packageManager.getLaunchIntentForPackage(app.packageName)
+                        ?: return "Android tidak menyediakan tombol buka untuk " + app.label + "."
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(launch)
+                    "Perintah buka " + app.label + " diteruskan ke Android."
+                }
+            }
+            "youtube_search" -> {
+                val query = action.optString("query").trim()
+                require(query.isNotBlank()) { "Topik pencarian YouTube kosong." }
+                val uri = Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query))
+                val intent = Intent(Intent.ACTION_VIEW, uri)
+                if (packageManager.getLaunchIntentForPackage("com.google.android.youtube") != null) {
+                    intent.setPackage("com.google.android.youtube")
+                }
+                check(intent.resolveActivity(packageManager) != null) { "Tidak ada aplikasi untuk membuka YouTube." }
+                startActivity(intent)
+                "Hasil pencarian YouTube dibuka untuk: " + query + "."
+            }
+            "web_search" -> {
+                val query = action.optString("query").trim()
+                require(query.isNotBlank()) { "Kata kunci pencarian kosong." }
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query)))
+                check(intent.resolveActivity(packageManager) != null) { "Browser tidak tersedia." }
+                startActivity(intent)
+                "Hasil pencarian web dibuka untuk: " + query + "."
+            }
+            "set_volume" -> {
+                val stream = when (action.optString("stream", "music").lowercase()) {
+                    "alarm" -> AudioManager.STREAM_ALARM
+                    "ring", "ringtone" -> AudioManager.STREAM_RING
+                    else -> AudioManager.STREAM_MUSIC
+                }
+                val percent = action.optInt("percent", 100).coerceIn(0, 100)
+                val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+                val maximum = audio.getStreamMaxVolume(stream)
+                val target = (maximum * percent / 100f).toInt().coerceIn(0, maximum)
+                audio.setStreamVolume(stream, target, 0)
+                val actual = audio.getStreamVolume(stream)
+                "Volume " + action.optString("stream", "music") + " sekarang " +
+                    (actual * 100 / maximum.coerceAtLeast(1)) + "%."
+            }
+            "schedule_routine" -> {
+                if (Build.VERSION.SDK_INT >= 31 && !getSystemService(AlarmManager::class.java).canScheduleExactAlarms()) {
+                    startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + packageName)))
+                    return "Izin alarm presisi belum aktif. Aktifkan izin Jarvis, lalu ulangi perintah jadwal."
+                }
+                if (Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1009)
+                    return "Izin notifikasi belum aktif. Izinkan notifikasi Jarvis, lalu ulangi perintah jadwal."
+                }
+                val label = JarvisRoutineScheduler.schedule(this, action)
+                "Tugas '" + label + "' berhasil dijadwalkan. HP harus tetap menyala. Ketika waktunya tiba, Jarvis mengubah volume dan menampilkan notifikasi untuk membuka aplikasi/video."
+            }
+            "whatsapp_send" -> "Pesan WhatsApp harus lewat pratinjau penerima dan teks sebelum dikirim."
+            else -> "Tindakan '" + action.optString("type") + "' belum tersedia di executor Android."
+        }
+    }
+
+    private fun recordCentralResult(userMessage: String, result: String) {
+        val reply = result.trim().ifBlank { "Tidak ada hasil tindakan yang bisa diverifikasi." }
+        aiHistory.add(userMessage to reply)
+        while (aiHistory.size > 6) aiHistory.removeAt(0)
+        latestCloudReply = reply
+        cloudAiOutput.text = renderAiHistory()
+        cloudAiOutput.visibility = View.VISIBLE
+        cloudAiOutput.invalidate()
+        cloudAiStatus.text = reply
+        centralCommandStatus?.text = reply
+        if (fishAutoReadEnabled) speakWithFishAudio(reply)
+        scrollConversationToBottom()
     }
 
     private fun prepareOneTimeWhatsAppMessage(message: String) {
