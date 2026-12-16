@@ -1484,8 +1484,12 @@ class MainActivity : Activity() {
 
     private fun configureMessagingRule(message: String) {
         val activityRequest = MessagingActivityStatusStore.looksLikeActivationRequest(message)
-        if (activityRequest && !hasNotificationListenerAccess()) {
-            cloudAiStatus.text = "Aktifkan akses notifikasi Jarvis dulu agar status aktivitas bisa dipakai untuk membalas chat."
+        if (!hasNotificationListenerAccess()) {
+            cloudAiStatus.text = if (activityRequest) {
+                "Aktifkan akses notifikasi Jarvis dulu agar status aktivitas bisa dipakai untuk membalas chat."
+            } else {
+                "Aktifkan akses notifikasi Jarvis dulu agar auto-reply WhatsApp bisa membaca pesan masuk."
+            }
             openNotificationAccessSettings()
             return
         }

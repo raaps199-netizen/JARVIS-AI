@@ -408,7 +408,10 @@ object MessagingInstructionParser {
             .any(value::contains) || Regex("\\bwa\\b").containsMatchIn(value)
         val hasAction = listOf("balas", "bales", "jawab", "bilang", "kasih tahu", "kasih tau")
             .any(value::contains)
-        return futureContactEvent && hasChannel && hasAction
+        val directAutoReplyActivation =
+            listOf("auto-reply", "auto reply", "autoreply", "balasan otomatis").any(value::contains) &&
+                listOf("aktifkan", "nyalakan", "hidupkan", "buat", "atur", "setel").any(value::contains)
+        return (futureContactEvent || directAutoReplyActivation) && hasChannel && hasAction
     }
 
     fun parse(engine: CloudAiEngine, userInstruction: String): MessagingReplyRule? {
