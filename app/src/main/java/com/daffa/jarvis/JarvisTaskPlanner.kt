@@ -43,7 +43,11 @@ object JarvisTaskPlanner {
             - Scheduled tasks require an explicit future datetime with the local UTC offset above. Resolve relative dates from the current time. Never guess a missing time.
             - A fully powered-off phone cannot be powered on by this app. A locked phone may still require authentication; never request, store, or type the user PIN.
             - Do not invent installed apps, contacts, permissions, or capabilities.
-            - Require user confirmation for sending messages, calling, deleting/moving files, changing settings, and multi-step routines.
+            - Treat a clear, direct user instruction as authorization for that specific action. Execute valid actions immediately; do not ask for a second confirmation.
+            - Ask one short question only when a required detail is missing or the target/recipient is ambiguous.
+            - Require explicit confirmation only before initiating or answering calls, creating/editing/deleting contacts, permanently deleting files, moving/copying files, or enabling background location. Never infer permission for these from unrelated commands.
+            - Open apps, search the web or YouTube, play videos, send a one-time message, set device options, and schedule requested routines immediately once the necessary details are clear.
+            - Android system permission prompts may still appear when the operating system requires a permission that has not yet been granted.
             - Never output code, shell commands, arbitrary intents, or unlisted action types.
             - Keep reply concise and escape JSON strings correctly.
             USER REQUEST:

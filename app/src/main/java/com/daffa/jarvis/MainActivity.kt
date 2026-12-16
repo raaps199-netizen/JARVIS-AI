@@ -1239,20 +1239,34 @@ class MainActivity : Activity() {
     }
 
     private fun presentCentralPlan(userMessage: String, plan: JarvisTaskPlan) {
-        val summary = plan.actions.joinToString("\n") { summarizeCentralAction(it) }
-        val confirmationNeeded = plan.actions.size > 1 || plan.actions.any {
-            it.optString("type").lowercase() in setOf("set_volume", "schedule_routine", "whatsapp_send")
+        val protectedActions = plan.actions.filter(::requiresCentralActionConfirmation)
+        if (protectedActions.isEmpty()) {
+            executeCentralPlan(userMessage, plan)
+            return
         }
-        if (!confirmationNeeded) executeCentralPlan(userMessage, plan)
-        else AlertDialog.Builder(this)
-            .setTitle("Konfirmasi tindakan Jarvis")
-            .setMessage((if (plan.reply.isNotBlank()) plan.reply + "\n\n" else "") +
-                summary + "\n\nBelum ada tindakan yang dijalankan.")
+
+        val summary = protectedActions.joinToString("\n") { summarizeCentralAction(it) }
+        AlertDialog.Builder(this)
+            .setTitle("Konfirmasi tindakan terbatas")
+            .setMessage(
+                (if (plan.reply.isNotBlank()) plan.reply + "\n\n" else "") +
+                    summary + "\n\nTindakan lain yang aman dan diminta secara jelas tetap dijalankan."
+            )
             .setNegativeButton("Batal") { _, _ ->
-                recordCentralResult(userMessage, "Dibatalkan. Belum ada tindakan yang dijalankan.")
+                recordCentralResult(userMessage, "Tindakan yang memerlukan konfirmasi dibatalkan.")
             }
-            .setPositiveButton("Jalankan") { _, _ -> executeCentralPlan(userMessage, plan) }
+            .setPositiveButton("Lanjutkan") { _, _ -> executeCentralPlan(userMessage, plan) }
             .show()
+    }
+
+    private fun requiresCentralActionConfirmation(action: org.json.JSONObject): Boolean {
+        return when (action.optString("type").lowercase()) {
+            "call", "make_call", "initiate_call", "answer_call",
+            "contact_add", "contact_create", "contact_edit", "contact_update", "contact_delete",
+            "file_delete", "delete_file", "file_move", "move_file", "file_copy", "copy_file",
+            "background_location", "request_background_location" -> true
+            else -> false
+        }
     }
 
     private fun summarizeCentralAction(action: org.json.JSONObject): String {
@@ -1444,40 +1458,39 @@ class MainActivity : Activity() {
                     cloudAiStatus.text = reply
                     return@runOnUiThread
                 }
-                AlertDialog.Builder(this)
-                    .setTitle("Pesan WhatsApp siap")
-                    .setMessage(
-                        "Petunjuk kontak: ${draft.recipientHint}\n\nIsi pesan:\n${draft.message}\n\n" +
-                            "Jarvis akan membuka WhatsApp. Pilih kontak yang benar, periksa pesannya, lalu tekan Kirim sendiri. " +
-                            "Pesan belum dikirim."
-                    )
-                    .setNegativeButton("Batal", null)
-                    .setPositiveButton("Buka WhatsApp") { _, _ ->
-                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, draft.message)
-                            setPackage("com.whatsapp")
-                        }
-                        try {
-                            if (shareIntent.resolveActivity(packageManager) != null) {
-                                startActivity(shareIntent)
-                            } else {
-                                val businessIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, draft.message)
-                                    setPackage("com.whatsapp.w4b")
-                                }
-                                if (businessIntent.resolveActivity(packageManager) != null) {
-                                    startActivity(businessIntent)
-                                } else {
-                                    cloudAiStatus.text = "WhatsApp tidak ditemukan. Pesan belum dikirim."
-                                }
-                            }
-                        } catch (failure: Exception) {
-                            cloudAiStatus.text = "WhatsApp gagal dibuka: ${failure.message ?: "unknown error"}. Pesan belum dikirim."
-                        }
+                try {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, draft.message)
+                        setPackage("com.whatsapp")
                     }
-                    .show()
+                    val businessIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, draft.message)
+                        setPackage("com.whatsapp.w4b")
+                    }
+                    val sendIntent = when {
+                        shareIntent.resolveActivity(packageManager) != null -> shareIntent
+                        businessIntent.resolveActivity(packageManager) != null -> businessIntent
+                        else -> throw IllegalStateException("WhatsApp tidak ditemukan.")
+                    }
+                    startActivity(sendIntent)
+                    val reply = "WhatsApp dibuka otomatis dengan teks untuk ${draft.recipientHint}. Penerima belum dipilih dan pesan belum terkirim otomatis; pengiriman langsung ke chat masih memerlukan integrasi navigasi kontak dan kontrol UI WhatsApp."
+                    aiHistory.add(message to reply)
+                    while (aiHistory.size > 6) aiHistory.removeAt(0)
+                    latestCloudReply = reply
+                    cloudAiOutput.text = renderAiHistory()
+                    cloudAiOutput.visibility = View.VISIBLE
+                    cloudAiStatus.text = reply
+                } catch (failure: Exception) {
+                    val reply = "WhatsApp gagal dibuka: ${failure.message ?: "unknown error"}. Pesan belum terkirim."
+                    aiHistory.add(message to reply)
+                    while (aiHistory.size > 6) aiHistory.removeAt(0)
+                    latestCloudReply = reply
+                    cloudAiOutput.text = renderAiHistory()
+                    cloudAiOutput.visibility = View.VISIBLE
+                    cloudAiStatus.text = reply
+                }
             }
         }
     }
